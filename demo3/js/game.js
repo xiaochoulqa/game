@@ -5,12 +5,41 @@
   const S = window.gameSound;
   const clamp = THREE.MathUtils.clamp;
   const LANES = [-2.4, 0, 2.4];
-  const GRAVITY = 26, JUMP_V = 10.4;
+  const GRAVITY = 26, JUMP_V = 10.4, JUMP_DUR = 2 * JUMP_V / GRAVITY;
 
   let renderer, scene, camera, eggy, texGlow;
+  let skyU = null, hemi = null, sun = null, starU = null;
+  // 天空主题随奔跑时间轮转：默认薄荷晴空（与 demo2 的蜜桃黄昏不同），渐变到暖阳/暮色/星夜再循环
+  const SKY_THEMES = [
+    { top: 0x3f8fb8, mid: 0x9ad9d0, bottom: 0xf0f4de, fog: 0xcfe6dc, hemi: 0xe4f6ee, sun: 0xfff2cc, star: 0.00 }, // 薄荷晴空（默认）
+    { top: 0x3a7fd0, mid: 0x8ec6f0, bottom: 0xf2e6d8, fog: 0xd0dced, hemi: 0xe4eeff, sun: 0xfff0d0, star: 0.00 }, // 晴蓝云海
+    { top: 0x4e86c6, mid: 0xf2be86, bottom: 0xfbe3bd, fog: 0xeed2b2, hemi: 0xffe8cc, sun: 0xffd79a, star: 0.00 }, // 蜜金午后
+    { top: 0x4b4a8c, mid: 0xd47a9c, bottom: 0xf6b8a0, fog: 0xc28ba0, hemi: 0xf0c8d8, sun: 0xffb8a0, star: 0.35 }, // 玫紫暮光
+    { top: 0x131a40, mid: 0x3d3878, bottom: 0x8e6490, fog: 0x48406e, hemi: 0x9ea2c8, sun: 0xc4a4c4, star: 0.98 }, // 星夜航道
+  ];
+  const SKY_PHASE = 40; // 每套主题驻留约 28s + 平滑过渡 12s
   let state = 'title', skinIndex = +(localStorage.getItem('skyEggySkin') || 0);
   let perf = 0, last = 0, elapsed = 0, dist = 0, speed = 11, spawnAcc = 0, toastTimer = 0;
-  let lane = 1, px = 0, py = 0, vy = 0, grounded = true, turnYaw = 0, turnRoll = 0, swipeTipTimer = 0;
+  let lane = 1, px = 0, py = 0, vy = 0, grounded = true, turnYaw = 0, turnRoll = 0, swipeTipTimer = 0, airT = 0;
+  let bgmTipTimer = 0;
+  function setBgmTip(state) {
+    const el = $('bgm-tip'), txt = $('bgm-tip-text');
+    el.classList.remove('ready', 'error');
+    if (state === 'loading') {
+      txt.textContent = '背景音乐加载中…';
+      el.classList.add('show');
+    } else if (state === 'ready') {
+      txt.textContent = '♪ 音乐已就绪';
+      el.classList.add('show', 'ready');
+      bgmTipTimer = 1.6;
+    } else if (state === 'error') {
+      txt.textContent = '背景音乐加载失败';
+      el.classList.add('show', 'error');
+      bgmTipTimer = 2.6;
+    } else {
+      el.classList.remove('show');
+    }
+  }
   let isTouch = window.matchMedia('(pointer:coarse)').matches;
   let stats = { score: 0, dew: 0, combo: 0 };
   let best = +(localStorage.getItem('skyEggyDashBest') || 0);
@@ -25,6 +54,23 @@
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
   }
   function seeded(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+  const _cA = new THREE.Color(), _cB = new THREE.Color();
+  function applySky(elapsed) {
+    if (!skyU) return;
+    const N = SKY_THEMES.length;
+    const pos = elapsed / SKY_PHASE;
+    const idx = Math.floor(pos) % N;
+    const f = pos - Math.floor(pos);
+    const t = f * f * (3 - 2 * f);
+    const a = SKY_THEMES[idx], b = SKY_THEMES[(idx + 1) % N];
+    skyU.uTop.value.copy(_cA.setHex(a.top)).lerp(_cB.setHex(b.top), t);
+    skyU.uMid.value.copy(_cA.setHex(a.mid)).lerp(_cB.setHex(b.mid), t);
+    skyU.uBottom.value.copy(_cA.setHex(a.bottom)).lerp(_cB.setHex(b.bottom), t);
+    scene.fog.color.copy(_cA.setHex(a.fog)).lerp(_cB.setHex(b.fog), t);
+    hemi.color.copy(_cA.setHex(a.hemi)).lerp(_cB.setHex(b.hemi), t);
+    sun.color.copy(_cA.setHex(a.sun)).lerp(_cB.setHex(b.sun), t);
+    if (starU) starU.uOpacity.value = (a.star + (b.star - a.star) * t) * 0.95;
+  }
 
   function init() {
     const canvas = $('scene');
@@ -44,6 +90,7 @@
 
     texGlow = radialTexture();
     buildScene();
+    applySky(0);
 
     window.createEggy(renderer).then((e) => {
       eggy = e; scene.add(eggy.root);
@@ -69,9 +116,32 @@
           gl_FragColor=vec4(c,1.0); }`,
     }));
     sky.frustumCulled = false; scene.add(sky);
+    skyU = sky.material.uniforms;
 
-    const hemi = new THREE.HemisphereLight(0xffe4cc, 0x8a7290, 0.72); scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffd7a8, 1.2);
+    // 星空（夜间主题渐显）
+    const sc = 220, sp = new Float32Array(sc * 3);
+    for (let i = 0; i < sc; i++) {
+      const th = seeded(i * 3) * Math.PI * 2, ph = Math.acos(seeded(i * 7) * 1.7 - 0.7);
+      sp[i * 3] = Math.sin(ph) * Math.cos(th) * 260;
+      sp[i * 3 + 1] = Math.cos(ph) * 260;
+      sp[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * 260;
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    starU = { uOpacity: { value: 0 }, uTime: { value: 0 } };
+    const stars = new THREE.Points(sg, new THREE.ShaderMaterial({
+      uniforms: starU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `varying float vB; uniform float uTime;
+        void main(){ vB=0.55+0.45*sin(uTime*1.8+position.x*0.3+position.z*0.2);
+          gl_PointSize=2.2; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `uniform float uOpacity; varying float vB;
+        void main(){ float d=length(gl_PointCoord-0.5); float a=smoothstep(0.5,0.1,d)*vB*uOpacity;
+          if(a<0.01)discard; gl_FragColor=vec4(1.0,0.96,0.86,a); }`,
+    }));
+    stars.frustumCulled = false; scene.add(stars);
+
+    hemi = new THREE.HemisphereLight(0xffe4cc, 0x8a7290, 0.72); scene.add(hemi);
+    sun = new THREE.DirectionalLight(0xffd7a8, 1.2);
     sun.position.set(-14, 24, 10); sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -12; sun.shadow.camera.right = 12;
     sun.shadow.camera.top = 12; sun.shadow.camera.bottom = -12; sun.shadow.camera.far = 70;
@@ -243,20 +313,21 @@
     S.unlock(); S.click(); clearObjects();
     stats = { score: 0, dew: 0, combo: 0 };
     elapsed = 0; dist = 0; speed = 11; spawnAcc = 0;
-    lane = 1; px = LANES[1]; py = 0; vy = 0; grounded = true; turnYaw = 0; turnRoll = 0;
+    applySky(0);
+    lane = 1; px = LANES[1]; py = 0; vy = 0; grounded = true; turnYaw = 0; turnRoll = 0; airT = 0;
     eggy.setWaveLoop(false); eggy.resetPose();
     eggy.root.position.set(px, py, 0); eggy.root.rotation.set(0, Math.PI, 0);
     state = 'playing';
     show('title', false); show('pause', false); show('result', false);
     $('hud').classList.add('visible');
     if (isTouch) { $('touch').classList.add('visible'); showSwipeTip(); }
-    updateHUD(); toast('左右滑动变道，上滑跳跃，空中也能转身！', 2.2);
+    updateHUD(); toast('左右滑动变道，上滑跳跃，跳起来会转身看你！', 2.2);
   }
   function goHome() {
-    S.click(); state = 'title'; clearObjects(); hideSwipeTip();
+    S.click(); state = 'title'; clearObjects(); hideSwipeTip(); applySky(0);
     show('pause', false); show('result', false); show('title', true);
     $('hud').classList.remove('visible'); syncTouch();
-    py = 0; vy = 0; grounded = true; lane = 1; px = LANES[1]; turnYaw = 0; turnRoll = 0;
+    py = 0; vy = 0; grounded = true; lane = 1; px = LANES[1]; turnYaw = 0; turnRoll = 0; airT = 0;
     eggy.root.position.set(px, 0, 0); eggy.root.rotation.set(0, 0, 0);
     eggy.setWaveLoop(true); eggy.playWave();
   }
@@ -271,7 +342,7 @@
   }
   function jump() {
     if (state !== 'playing' || !grounded) return;
-    vy = JUMP_V; grounded = false;
+    vy = JUMP_V; grounded = false; airT = 0;
     eggy.triggerJump(); eggy.pulseSquash(0.22); S.jump();
   }
   function endGame() {
@@ -297,14 +368,16 @@
     if (!eggy) return;
     if (state === 'playing') {
       elapsed += dt;
+      applySky(elapsed);
       speed = 11 + Math.min(11, elapsed * 0.16);
       dist += speed * dt;
       // 变道插值
       px += (LANES[lane] - px) * Math.min(1, dt * 14);
       // 跳跃
       if (!grounded) {
+        airT += dt;
         vy -= GRAVITY * dt; py += vy * dt;
-        if (py <= 0) { py = 0; vy = 0; grounded = true; eggy.pulseSquash(-0.18); S.land(); }
+        if (py <= 0) { py = 0; vy = 0; grounded = true; airT = 0; eggy.pulseSquash(-0.18); S.land(); }
       }
       // 石道滚动
       const dz = speed * dt;
@@ -347,17 +420,21 @@
       eggy.root.rotation.set(0, eggy.root.rotation.y + diff * Math.min(1, dt * 3), 0);
     }
     if (motes) motes.material.uniforms.uTime.value = perf;
+    if (starU) starU.uTime.value = perf;
     cloudGroups.forEach((c) => { c.position.y = c.userData.baseY + Math.sin(perf * 0.6 + c.userData.phase) * 0.5; });
     if (state === 'playing') {
-      // 变道/跳跃时转身：朝目标跑道偏转，腾空时转身幅度更大
+      // 变道轻微侧倾；跳跃时 180° 转身面向玩家，落地前转回继续朝前（同向）
       const lateral = LANES[lane] - px;
-      const amp = grounded ? 1 : 1.9;
+      const amp = grounded ? 1 : 0.75;
       const targetYaw = Math.PI - clamp(lateral * 0.34, -0.72, 0.72) * amp;
-      const targetRoll = -clamp(lateral * 0.1, -0.22, 0.22) * (grounded ? 1 : 1.5);
+      const targetRoll = -clamp(lateral * 0.1, -0.22, 0.22) * (grounded ? 1 : 1.3);
       turnYaw += (targetYaw - Math.PI) * Math.min(1, dt * 12);
       turnRoll += (targetRoll - turnRoll) * Math.min(1, dt * 10);
+      // 跳跃进度 u: 0→1，sin(πu) 在顶点为 1 → 转身 180°，起跳/落地归 0 → 同向
+      const u = clamp(airT / JUMP_DUR, 0, 1);
+      const spin = grounded ? 0 : Math.PI * Math.pow(Math.sin(Math.PI * u), 0.75);
       eggy.root.position.set(px, py, 0);
-      eggy.root.rotation.set(0, Math.PI + turnYaw, turnRoll);
+      eggy.root.rotation.set(0, Math.PI + turnYaw + spin, turnRoll);
       eggy.update(dt, { speed: 6.5, vy, grounded, finale: false });
     } else {
       eggy.root.position.set(px, 0, 0);
@@ -369,6 +446,7 @@
     const dt = Math.min(0.05, (now - last) / 1000); last = now; perf += dt;
     if (eggy) step(dt);
     if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
+    if (bgmTipTimer > 0) { bgmTipTimer -= dt; if (bgmTipTimer <= 0) $('bgm-tip').classList.remove('show'); }
     if (swipeTipTimer > 0) {
       swipeTipTimer -= dt;
       if (swipeTipTimer <= 0) {
@@ -409,6 +487,7 @@
     const firstUnlock = () => { S.unlock(); window.removeEventListener('pointerdown', firstUnlock); window.removeEventListener('keydown', firstUnlock); };
     window.addEventListener('pointerdown', firstUnlock);
     window.addEventListener('keydown', firstUnlock);
+    S.onBgmState(setBgmTip);
     // 触控滑动变道
     let sx = 0, sy = 0;
     window.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });

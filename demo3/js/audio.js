@@ -9,6 +9,16 @@
       this.muted = false;
       this.bgm = null;
       this.bgmUrl = 'assets/bgm.mp3';
+      this.bgmState = 'idle'; // idle | loading | ready | error
+      this.bgmListeners = [];
+    }
+    onBgmState(fn) {
+      this.bgmListeners.push(fn);
+      fn(this.bgmState);
+    }
+    emitBgmState(s) {
+      this.bgmState = s;
+      this.bgmListeners.forEach((fn) => fn(s));
     }
     unlock() {
       if (this.ctx) {
@@ -32,6 +42,10 @@
         a.muted = this.muted;
         a.preload = 'auto';
         this.bgm = a;
+        this.emitBgmState('loading');
+        a.addEventListener('canplay', () => { if (this.bgmState === 'loading') this.emitBgmState('ready'); });
+        a.addEventListener('canplaythrough', () => { if (this.bgmState === 'loading') this.emitBgmState('ready'); });
+        a.addEventListener('error', () => { this.emitBgmState('error'); });
       }
       this.bgm.muted = this.muted;
       if (this.bgm.paused) {

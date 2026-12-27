@@ -9,6 +9,16 @@
   function difficulty(t) { return 1 - Math.exp(-t / 170); }
 
   let renderer, scene, camera, eggy, worldRoot, items = [];
+  let skyU = null, hemi = null, sun = null, starU = null;
+  // 天空主题随存活时间轮转：默认蜜桃黄昏，之后渐变到暮色/星夜/黎明再循环
+  const SKY_THEMES = [
+    { top: 0x5b8fd0, mid: 0xf0a58a, bottom: 0xfbe0c6, fog: 0xe9c4b4, hemi: 0xffe6d0, sun: 0xffd7a8, star: 0.00 }, // 蜜桃黄昏（默认）
+    { top: 0x6d7ec4, mid: 0xf29eb8, bottom: 0xfde0d8, fog: 0xf0c2cc, hemi: 0xffe0e6, sun: 0xffd0c0, star: 0.06 }, // 樱粉晚霞
+    { top: 0x3c3a78, mid: 0xa35f9e, bottom: 0xef9f9a, fog: 0x9e6a8f, hemi: 0xd6b8d0, sun: 0xffbba0, star: 0.42 }, // 紫罗兰暮色
+    { top: 0x12183a, mid: 0x3b346e, bottom: 0x8c638f, fog: 0x46406e, hemi: 0x9aa0c8, sun: 0xc9a8c8, star: 0.95 }, // 星夜深蓝
+    { top: 0x2e6f8e, mid: 0x8fd1c4, bottom: 0xf7e6c4, fog: 0xb8d8cc, hemi: 0xdff5e8, sun: 0xffe6b8, star: 0.12 }, // 极光黎明
+  ];
+  const SKY_PHASE = 45; // 每套主题驻留约 30s + 平滑过渡 15s
   let state = 'title', skinIndex = +(localStorage.getItem('skyEggySkin') || 0);
   let keys = {}, joy = { active: false, x: 0, y: 0 };
   let perf = 0, last = 0, elapsed = 0, spawnAcc = 0, toastTimer = 0, comboTimer = 0, nextLifeAt = LIFE_INTERVAL;
@@ -28,6 +38,23 @@
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
   }
   function seeded(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+  const _cA = new THREE.Color(), _cB = new THREE.Color();
+  function applySky(elapsed) {
+    if (!skyU) return;
+    const N = SKY_THEMES.length;
+    const pos = elapsed / SKY_PHASE;
+    const idx = Math.floor(pos) % N;
+    const f = pos - Math.floor(pos);
+    const t = f * f * (3 - 2 * f); // smoothstep 平滑过渡
+    const a = SKY_THEMES[idx], b = SKY_THEMES[(idx + 1) % N];
+    skyU.uTop.value.copy(_cA.setHex(a.top)).lerp(_cB.setHex(b.top), t);
+    skyU.uMid.value.copy(_cA.setHex(a.mid)).lerp(_cB.setHex(b.mid), t);
+    skyU.uBottom.value.copy(_cA.setHex(a.bottom)).lerp(_cB.setHex(b.bottom), t);
+    scene.fog.color.copy(_cA.setHex(a.fog)).lerp(_cB.setHex(b.fog), t);
+    hemi.color.copy(_cA.setHex(a.hemi)).lerp(_cB.setHex(b.hemi), t);
+    sun.color.copy(_cA.setHex(a.sun)).lerp(_cB.setHex(b.sun), t);
+    if (starU) starU.uOpacity.value = (a.star + (b.star - a.star) * t) * 0.95;
+  }
 
   function init() {
     const canvas = $('scene');
@@ -48,6 +75,7 @@
 
     texGlow = radialTexture();
     buildScene();
+    applySky(0);
     dewGeo = new THREE.OctahedronGeometry(0.28, 0);
     dewMat = new THREE.MeshStandardMaterial({ color: 0xffe8a2, roughness: 0.2, metalness: 0.12, emissive: 0xf5b23e, emissiveIntensity: 0.55 });
     dewHaloMat = new THREE.SpriteMaterial({ map: texGlow, color: 0xffd98a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -87,9 +115,32 @@
           gl_FragColor=vec4(c,1.0); }`,
     }));
     sky.frustumCulled = false; worldRoot.add(sky);
+    skyU = sky.material.uniforms;
 
-    const hemi = new THREE.HemisphereLight(0xffe6d0, 0x8a7290, 0.72); worldRoot.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffd7a8, 1.2);
+    // 星空（夜间主题渐显）
+    const sc = 220, sp = new Float32Array(sc * 3);
+    for (let i = 0; i < sc; i++) {
+      const th = seeded(i * 3) * Math.PI * 2, ph = Math.acos(seeded(i * 7) * 1.7 - 0.7);
+      sp[i * 3] = Math.sin(ph) * Math.cos(th) * 240;
+      sp[i * 3 + 1] = Math.cos(ph) * 240;
+      sp[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * 240;
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    starU = { uOpacity: { value: 0 }, uTime: { value: 0 } };
+    const stars = new THREE.Points(sg, new THREE.ShaderMaterial({
+      uniforms: starU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `varying float vB; uniform float uTime;
+        void main(){ vB=0.55+0.45*sin(uTime*1.8+position.x*0.3+position.z*0.2);
+          gl_PointSize=2.2; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `uniform float uOpacity; varying float vB;
+        void main(){ float d=length(gl_PointCoord-0.5); float a=smoothstep(0.5,0.1,d)*vB*uOpacity;
+          if(a<0.01)discard; gl_FragColor=vec4(1.0,0.96,0.86,a); }`,
+    }));
+    stars.frustumCulled = false; worldRoot.add(stars);
+
+    hemi = new THREE.HemisphereLight(0xffe6d0, 0x8a7290, 0.72); worldRoot.add(hemi);
+    sun = new THREE.DirectionalLight(0xffd7a8, 1.2);
     sun.position.set(-12, 22, 10); sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -10; sun.shadow.camera.right = 10;
     sun.shadow.camera.top = 10; sun.shadow.camera.bottom = -10; sun.shadow.camera.far = 60;
@@ -217,6 +268,7 @@
     clearItems();
     stats = { score: 0, life: MAX_LIFE, combo: 0, maxCombo: 0, dew: 0 };
     elapsed = 0; spawnAcc = 0; comboTimer = 0; nextLifeAt = LIFE_INTERVAL;
+    applySky(0);
     pos.set(0, 0, 0); yaw = 0;
     eggy.setWaveLoop(false); eggy.resetPose();
     eggy.root.position.copy(pos); eggy.root.rotation.y = yaw;
@@ -229,7 +281,7 @@
   }
   function goHome() {
     S.click(); state = 'title';
-    clearItems();
+    clearItems(); applySky(0);
     show('pause', false); show('result', false); show('title', true);
     $('hud').classList.remove('visible'); $('touch').classList.remove('visible');
     pos.set(0, 0, 0); yaw = 0; eggy.root.position.copy(pos); eggy.root.rotation.y = 0;
@@ -262,6 +314,7 @@
     if (!eggy) return;
     if (state === 'playing') {
       elapsed += dt;
+      applySky(elapsed);
       // 移动输入
       let ix = (keys.d || keys.ArrowRight ? 1 : 0) - (keys.a || keys.ArrowLeft ? 1 : 0);
       let iz = (keys.s || keys.ArrowDown ? 1 : 0) - (keys.w || keys.ArrowUp ? 1 : 0);
@@ -344,6 +397,7 @@
 
   function loop(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now; perf += dt;
+    if (starU) starU.uTime.value = perf;
     if (eggy) step(dt);
     if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
     renderer.render(scene, camera);
