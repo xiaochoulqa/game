@@ -321,7 +321,7 @@
     show('title', false); show('pause', false); show('result', false);
     $('hud').classList.add('visible');
     if (isTouch) { $('touch').classList.add('visible'); showSwipeTip(); }
-    updateHUD(); toast('左右滑动变道，上滑跳跃，跳起来会转身看你！', 2.2);
+    updateHUD(); toast('左右滑动变道，上滑跳跃，跳起来会转一圈朝你眨眼！', 2.2);
   }
   function goHome() {
     S.click(); state = 'title'; clearObjects(); hideSwipeTip(); applySky(0);
@@ -423,16 +423,18 @@
     if (starU) starU.uTime.value = perf;
     cloudGroups.forEach((c) => { c.position.y = c.userData.baseY + Math.sin(perf * 0.6 + c.userData.phase) * 0.5; });
     if (state === 'playing') {
-      // 变道轻微侧倾；跳跃时 180° 转身面向玩家，落地前转回继续朝前（同向）
+      // 变道轻微侧倾；跳跃时沿同一方向转满一整圈 360°：
+      // 起跳背对玩家(π) → 半程 180° 正脸看玩家(2π) → 落地转满一圈回到同向(3π ≡ π)
       const lateral = LANES[lane] - px;
-      const amp = grounded ? 1 : 0.75;
+      const amp = grounded ? 1 : 0;
       const targetYaw = Math.PI - clamp(lateral * 0.34, -0.72, 0.72) * amp;
       const targetRoll = -clamp(lateral * 0.1, -0.22, 0.22) * (grounded ? 1 : 1.3);
       turnYaw += (targetYaw - Math.PI) * Math.min(1, dt * 12);
       turnRoll += (targetRoll - turnRoll) * Math.min(1, dt * 10);
-      // 跳跃进度 u: 0→1，sin(πu) 在顶点为 1 → 转身 180°，起跳/落地归 0 → 同向
       const u = clamp(airT / JUMP_DUR, 0, 1);
-      const spin = grounded ? 0 : Math.PI * Math.pow(Math.sin(Math.PI * u), 0.75);
+      // 单调转满 360°：起跳/落地利落，正脸对玩家(u=0.5)附近稍放慢以便看清表情
+      const ease = u + 0.45 * Math.sin(Math.PI * 2 * u) / (Math.PI * 2);
+      const spin = grounded ? 0 : Math.PI * 2 * ease;
       eggy.root.position.set(px, py, 0);
       eggy.root.rotation.set(0, Math.PI + turnYaw + spin, turnRoll);
       eggy.update(dt, { speed: 6.5, vy, grounded, finale: false });
