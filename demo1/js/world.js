@@ -6,6 +6,8 @@
     { grass: 0x76c99a, grassHi: 0x96dfb1, rim: 0xf7e4c8, rock: 0xb9856e, flowers: [0xf2766a, 0xf7c24b, 0xfff0dc, 0xf08fb4] },
     { grass: 0x6fc4be, grassHi: 0x90ddd4, rim: 0xf7e7d2, rock: 0xa87b90, flowers: [0xa88ee8, 0xf5cf72, 0xfbe9e2, 0x74bfe8] },
     { grass: 0x9989cf, grassHi: 0xb8a8e6, rim: 0xf4d9c0, rock: 0x776394, flowers: [0xf7c266, 0xef92b8, 0xc9b2f5, 0xfae5c4] },
+    { grass: 0xeeb3a6, grassHi: 0xf8cebf, rim: 0xfff2df, rock: 0xc29284, flowers: [0xff8f9e, 0xffd46a, 0xfff5e6, 0xf6a8cf] },
+    { grass: 0x8ab8e0, grassHi: 0xb2d6f5, rim: 0xf0f6ff, rock: 0x7b89ab, flowers: [0xffe08a, 0xbfe4ff, 0xf4ecff, 0xa9d8f5] },
   ];
   const SKY_DAY = { top: new THREE.Color(0x4e94c8), mid: new THREE.Color(0xf0a681), bottom: new THREE.Color(0xf7d6b7), sun: new THREE.Color(0xffd79b), fog: new THREE.Color(0xe8b79e) };
   const SKY_NIGHT = { top: new THREE.Color(0x1b214e), mid: new THREE.Color(0x8d4d76), bottom: new THREE.Color(0xd99282), sun: new THREE.Color(0xffcaa0), fog: new THREE.Color(0x7a5272) };
@@ -107,8 +109,15 @@
   }
 
   function buildWorld(scene, renderer, LEVEL) {
+    const root = new THREE.Group();
+    root.name = 'levelRoot';
+    scene.add(root);
     const texGlow = radialTexture();
-    const particles = new Particles(scene, 650, texGlow);
+    const particles = new Particles(root, 650, texGlow);
+    const B = LEVEL.bounds;
+    const spanZ = B.maxZ - B.minZ;
+    const midZ = (B.maxZ + B.minZ) / 2;
+    const baseY = B.minY;
 
     // 天空渐变球
     const skyUniforms = {
@@ -136,7 +145,7 @@
       })
     );
     sky.frustumCulled = false;
-    scene.add(sky);
+    root.add(sky);
 
     // 星点（入夜后渐显）
     const starPos = new Float32Array(700 * 3);
@@ -163,11 +172,11 @@
         void main(){ float a=texture2D(uMap,gl_PointCoord).a*uOpacity*vTw; if(a<0.01)discard;
           gl_FragColor=vec4(1.0,0.96,0.86,a); }`,
     }));
-    scene.add(stars);
+    root.add(stars);
 
     // 灯光
     const hemi = new THREE.HemisphereLight(0xffe4cc, 0x7a6588, 0.62);
-    scene.add(hemi);
+    root.add(hemi);
     const sun = new THREE.DirectionalLight(0xffd6a4, 1.15);
     sun.position.set(-18, 28, 12);
     sun.castShadow = true;
@@ -179,11 +188,11 @@
     sun.shadow.camera.top = S; sun.shadow.camera.bottom = -S;
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.025;
-    scene.add(sun);
-    scene.add(sun.target);
+    root.add(sun);
+    root.add(sun.target);
     const fill = new THREE.DirectionalLight(0xa8c8f5, 0.28);
     fill.position.set(16, 12, -20);
-    scene.add(fill);
+    root.add(fill);
 
     scene.fog = new THREE.FogExp2(SKY_DAY.fog.clone(), 0.0044);
 
@@ -192,7 +201,8 @@
     const cloudMatPink = new THREE.MeshStandardMaterial({ color: 0xf6cdcb, roughness: 1, metalness: 0, transparent: true, opacity: 0.72 });
     const cloudGeo = new THREE.SphereGeometry(1, 12, 10);
     const clouds = [];
-    for (let i = 0; i < 46; i++) {
+    const cloudCount = Math.max(30, Math.floor(spanZ * 0.55));
+    for (let i = 0; i < cloudCount; i++) {
       const g = new THREE.Group();
       const n = 4 + Math.floor(seeded(i + 2) * 3);
       for (let j = 0; j < n; j++) {
@@ -203,18 +213,19 @@
         g.add(m);
       }
       const side = (seeded(i * 17) < 0.5 ? -1 : 1);
-      g.position.set(side * (22 + seeded(i * 3) * 26), -5 + seeded(i * 9) * 28, 26 - i * 2.8);
+      g.position.set(side * (22 + seeded(i * 3) * 26), baseY - 5 + seeded(i * 9) * 28, B.maxZ + 18 - i * (spanZ + 36) / cloudCount);
       g.userData = { baseX: g.position.x, drift: 0.25 + seeded(i * 13) * 0.5, phase: seeded(i * 19) * 6.28 };
-      scene.add(g);
+      root.add(g);
       clouds.push(g);
     }
     // 云海底层（保持在浮岛下方较远处）
-    for (let i = 0; i < 26; i++) {
+    const seaCount = Math.max(20, Math.floor(spanZ * 0.35));
+    for (let i = 0; i < seaCount; i++) {
       const m = new THREE.Mesh(cloudGeo, cloudMatDay);
       const s = 4 + seeded(i * 23) * 4.5;
       m.scale.set(s * 2.0, s * 0.3, s * 1.6);
-      m.position.set((seeded(i * 31) - 0.5) * 80, -14 - seeded(i * 7) * 3, 20 - i * 5.6);
-      scene.add(m);
+      m.position.set((seeded(i * 31) - 0.5) * 80, baseY - 14 - seeded(i * 7) * 3, B.maxZ + 16 - i * (spanZ + 32) / seaCount);
+      root.add(m);
     }
 
     // 共享几何与材质
@@ -515,13 +526,14 @@
         ring.rotation.x = Math.PI / 2; ring.position.y = 0.08;
         g.add(ring);
       }
-      scene.add(g);
+      root.add(g);
       islandObjects.set(p.id, g);
     });
 
-    // 风铃装饰（第二区域）
+    // 风铃装饰（第二主题起）
     const chimes = [];
-    for (let i = 0; i < 7; i++) {
+    const chimeCount = LEVEL.zone >= 1 ? 7 : 3;
+    for (let i = 0; i < chimeCount; i++) {
       const g = new THREE.Group();
       const barMat = new THREE.MeshStandardMaterial({ color: 0xffdca3, roughness: 0.35, metalness: 0.55 });
       const top = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.025, 6, 16), barMat);
@@ -536,9 +548,9 @@
         ribbon.position.set(Math.cos(a) * 0.3, -0.95 - j * 0.06, Math.sin(a) * 0.3);
         g.add(ribbon);
       }
-      g.position.set((i % 2 ? 1 : -1) * (5.5 + seeded(i * 7) * 3), 11 + seeded(i * 5) * 3, -40 - i * 5.2);
+      g.position.set((i % 2 ? 1 : -1) * (5.5 + seeded(i * 7) * 3), baseY + 10 + seeded(i * 5) * 3, B.maxZ - 4 - i * (spanZ + 8) / chimeCount);
       g.userData.phase = i * 0.9;
-      scene.add(g);
+      root.add(g);
       chimes.push(g);
     }
 
@@ -553,7 +565,7 @@
       g.add(core, halo);
       g.position.set(d.x, d.y, d.z);
       g.userData = { baseY: d.y, phase: i * 0.7, collected: false };
-      scene.add(g);
+      root.add(g);
       return g;
     });
 
@@ -563,8 +575,8 @@
     const motePhase = new Float32Array(moteCount);
     for (let i = 0; i < moteCount; i++) {
       motePos[i * 3] = (seeded(i * 3) - 0.5) * 34;
-      motePos[i * 3 + 1] = -2 + seeded(i * 7) * 26;
-      motePos[i * 3 + 2] = 12 - seeded(i * 11) * 128;
+      motePos[i * 3 + 1] = baseY - 2 + seeded(i * 7) * 26;
+      motePos[i * 3 + 2] = B.maxZ + 10 - seeded(i * 11) * (spanZ + 24);
       motePhase[i] = seeded(i * 13) * 6.28;
     }
     const moteGeo = new THREE.BufferGeometry();
@@ -580,24 +592,25 @@
       fragmentShader: `uniform sampler2D uMap; varying float vA;
         void main(){ float a=texture2D(uMap,gl_PointCoord).a*vA; if(a<0.01)discard; gl_FragColor=vec4(1.0,0.93,0.72,a); }`,
     }));
-    scene.add(motes);
+    root.add(motes);
 
     // 远景小岛剪影
-    for (let i = 0; i < 14; i++) {
+    const farCount = Math.max(10, Math.floor(spanZ * 0.18));
+    for (let i = 0; i < farCount; i++) {
       const side = i % 2 ? 1 : -1;
       const g = new THREE.Group();
       const r = 2 + seeded(i * 17) * 3;
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.9, 0.4, 12), zoneMats[i % 3].grass);
-      const rock = new THREE.Mesh(new THREE.ConeGeometry(r * 0.9, r * 1.4, 9), zoneMats[i % 3].rock);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.9, 0.4, 12), zoneMats[i % zoneMats.length].grass);
+      const rock = new THREE.Mesh(new THREE.ConeGeometry(r * 0.9, r * 1.4, 9), zoneMats[i % zoneMats.length].rock);
       rock.rotation.x = Math.PI; rock.position.y = -r * 0.7 - 0.2;
       g.add(cap, rock);
-      g.position.set(side * (24 + seeded(i * 5) * 24), 2 + seeded(i * 9) * 18, 15 - i * 9);
-      scene.add(g);
+      g.position.set(side * (24 + seeded(i * 5) * 24), baseY + 2 + seeded(i * 9) * 18, B.maxZ + 12 - i * (spanZ + 24) / farCount);
+      root.add(g);
     }
 
     function update(dt, t, playerPos) {
-      // 天空黄昏→星夜渐变
-      const night = THREE.MathUtils.clamp((-playerPos.z - 52) / 48, 0, 1);
+      // 天空随本关主题在黄昏→星夜间取值
+      const night = LEVEL.night;
       skyUniforms.uTop.value.copy(SKY_DAY.top).lerp(SKY_NIGHT.top, night);
       skyUniforms.uMid.value.copy(SKY_DAY.mid).lerp(SKY_NIGHT.mid, night);
       skyUniforms.uBottom.value.copy(SKY_DAY.bottom).lerp(SKY_NIGHT.bottom, night);
@@ -634,11 +647,25 @@
       particles.update(dt);
     }
 
+    function dispose() {
+      scene.remove(root);
+      const seen = new Set();
+      root.traverse((o) => {
+        if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); }
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          mats.forEach((m) => { if (!seen.has(m)) { seen.add(m); m.dispose(); } });
+        }
+      });
+      texGlow.dispose();
+      scene.fog = null;
+    }
+
     return {
       particles, texGlow, islandObjects, budControllers, mushroomControllers,
       lanternControllers, dewObjects,
       setGreatTreeIgnite: () => greatTree && greatTree.ignite(),
-      update,
+      update, dispose,
     };
   }
 

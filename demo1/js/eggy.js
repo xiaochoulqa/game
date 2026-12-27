@@ -92,10 +92,11 @@
     clips.forEach((c) => actions.set(c.name, mixer.clipAction(c)));
     const idle = actions.get('idle_default');
     const run = actions.get('run1');
-    const jump1 = actions.get('jump1_1');
-    const jump2 = actions.get('jump1_2');
-    const jump3 = actions.get('jump1_3');
+    // 跳跃只播放一段动画：取原三段中的腾空段，播一次后停在末帧，落地再切回跑/待机
+    const jumpOnce = actions.get('jump1_2');
     const wave = actions.get('wave');
+    jumpOnce.setLoop(THREE.LoopOnce, 1);
+    jumpOnce.clampWhenFinished = true;
     wave.setLoop(THREE.LoopOnce, 1);
     wave.clampWhenFinished = true;
 
@@ -134,6 +135,7 @@
       let expression = 'normal';
       let squashVel = 0;
       let squash = 0;
+      let waveLoop = false;
 
       function setVariant(idx) {
         variantIndex = ((idx % variants.length) + variants.length) % variants.length;
@@ -151,32 +153,36 @@
         expression = e;
         applyExpression();
       }
-      function play(name, fade) {
-        if (currentClip === name) return;
+      function play(name, fade, force) {
+        if (currentClip === name && !force) return;
         const next = actions.get(name);
         if (!next) return;
         const prev = actions.get(currentClip);
         next.reset();
         next.enabled = true;
         next.setEffectiveWeight(1);
+        const once = name === 'jump1_2' || (name === 'wave' && !waveLoop);
+        next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+        next.clampWhenFinished = once;
         next.play();
-        if (prev && fade > 0) prev.crossFadeTo(next, fade, false);
-        else if (prev) prev.stop();
+        if (prev && prev !== next && fade > 0) prev.crossFadeTo(next, fade, false);
+        else if (prev && prev !== next) prev.stop();
         currentClip = name;
       }
+      // 每次起跳只触发一次跳跃动画（不随上升/下落反复切换）
+      function triggerJump() { play('jump1_2', 0.08, true); }
       function pulseSquash(amount) {
         squashVel += amount;
       }
 
       function update(dt, state) {
-        // state: { speed, vy, grounded, jumping, finale }
+        // state: { speed, vy, grounded, finale }
         const moving = state.speed > 0.45;
         if (state.finale) {
           play('wave', 0.2);
         } else if (!state.grounded) {
-          if (state.vy > 3.2) play('jump1_1', 0.08);
-          else if (state.vy > -2.5) play('jump2', 0.09);
-          else play('jump3', 0.09);
+          // 腾空期间保持同一次跳跃动画，绝不按 vy 切段
+          if (currentClip !== 'jump1_2') triggerJump();
         } else if (moving) {
           play('run1', 0.12);
           run.timeScale = Math.min(1.65, 0.75 + state.speed * 0.13);
@@ -214,8 +220,10 @@
         getVariant: () => variants[variantIndex],
         setExpression,
         pulseSquash,
+        triggerJump,
         update,
         setWaveLoop: (loop) => {
+          waveLoop = loop;
           wave.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
           wave.clampWhenFinished = !loop;
         },

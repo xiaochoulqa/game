@@ -1,10 +1,10 @@
-/* 云上星芽 · 主循环与玩法 */
+/* 云上星芽 · 主循环与玩法（20 关） */
 (function () {
   'use strict';
 
-  const LEVEL = window.LEVEL;
   const D = window.EGGY_DATA;
   const S = window.gameSound;
+  const LEVEL_COUNT = window.LEVEL_COUNT;
 
   const GRAVITY = 26;
   const MOVE_SPEED = 6.8;
@@ -12,8 +12,10 @@
   const DOUBLE_JUMP_V = 9.2;
   const SPRING_V = 16.2;
   const PLAYER_R = 0.34;
-  const CAM_OFFSET = new THREE.Vector3(3.6, 7.0, 8.8);
-  const LOOK_AHEAD = new THREE.Vector3(0, 1.1, -2.2);
+  // 斜后上方跟随相机；角色朝行进方向，不再总面向镜头
+  const CAM_OFFSET = new THREE.Vector3(3.2, 6.8, 9.2);
+  const LOOK_AHEAD = new THREE.Vector3(0, 1.0, -2.4);
+  const CAM_YAW = Math.atan2(CAM_OFFSET.x, CAM_OFFSET.z);
 
   const $ = (id) => document.getElementById(id);
   const canvas = $('scene');
@@ -31,6 +33,8 @@
   camera.position.set(4.2, 9, 14);
 
   let eggy, world;
+  let LEVEL = window.getLevel(1);
+  let levelNum = 1;
   let state = 'loading';
   const keys = Object.create(null);
   const touchInput = { x: 0, z: 0, jumpQueued: false };
@@ -44,17 +48,27 @@
     coyote: 0,
     jumpBuffer: 0,
     idleTime: 0,
-    yaw: 0.39,
+    yaw: Math.PI,
   };
   const stats = { dews: 0, buds: 0, falls: 0, time: 0, combo: 0, comboTimer: 0, maxCombo: 0 };
   let bloomed = new Set();
   let activeCheckpoint = 'P00';
-  let respawnPos = new THREE.Vector3(0, 0, 3);
   let finaleTimer = 0;
   let toastTimer = 0;
-  let moodState = 'normal';
   let skinIndex = 0;
-  const moodURIs = { normal: [], jump: [] };
+
+  // 存档：解锁进度与每关最佳成绩
+  const SAVE_KEY = 'skyEggyProgress_v2';
+  function loadProgress() {
+    try {
+      const p = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+      return { unlocked: Math.max(1, Math.min(LEVEL_COUNT, p.unlocked || 1)), best: p.best || {} };
+    } catch (e) { return { unlocked: 1, best: {} }; }
+  }
+  function saveProgress() {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(progress)); } catch (e) {}
+  }
+  let progress = loadProgress();
 
   function show(id, on) { $(id).classList.toggle('visible', !!on); }
   function formatTime(sec) {
@@ -73,38 +87,15 @@
     setTimeout(() => el.classList.remove('show'), 90);
   }
   function updateHUD() {
+    const B = LEVEL.bounds;
+    $('zone-name').textContent = '第 ' + levelNum + ' 关 · ' + LEVEL.name;
     $('stat-dew').textContent = stats.dews;
     $('stat-dew-total').textContent = LEVEL.dews.length;
     $('stat-bud').textContent = stats.buds;
+    $('stat-bud-total').textContent = LEVEL.budPlatforms.length;
     $('timer').textContent = formatTime(stats.time);
-    const pct = THREE.MathUtils.clamp((-player.pos.z + 3) / 109.2, 0, 1);
+    const pct = THREE.MathUtils.clamp((B.maxZ - player.pos.z) / Math.max(1, B.maxZ - B.minZ), 0, 1);
     $('progress-fill').style.width = (pct * 100).toFixed(1) + '%';
-    const z = -player.pos.z;
-    $('zone-name').textContent = z < 37 ? '晨露草甸' : z < 72 ? '风铃云桥' : '星夜树冠';
-  }
-  function setMood(m) {
-    if (moodState === m) return;
-    moodState = m;
-    $('mood-bubble').classList.toggle('jump', m === 'jump');
-    $('mood-label').textContent = m === 'jump' ? '跳跃' : '常态';
-    $('mood-img').src = moodURIs[m][skinIndex] || (m === 'jump' ? D.skinJump : D.skinNormal);
-  }
-  function buildMoodImages() {
-    const img = new Image();
-    img.onload = () => {
-      const c = document.createElement('canvas'); c.width = c.height = 256;
-      const ctx = c.getContext('2d');
-      for (let i = 0; i < 4; i++) {
-        for (let row = 0; row < 2; row++) {
-          ctx.clearRect(0, 0, 256, 256);
-          ctx.drawImage(img, i * 256, row * 512, 256, 256, 0, 0, 256, 256);
-          moodURIs[row === 0 ? 'normal' : 'jump'][i] = c.toDataURL();
-        }
-      }
-      setMood(moodState);
-      $('mood-img').src = moodURIs.normal[skinIndex];
-    };
-    img.src = D.atlas;
   }
   function buildSkinChips() {
     ['title-skins', 'pause-skins'].forEach((id) => {
@@ -119,12 +110,46 @@
           S.unlock(); S.click();
           skinIndex = i;
           eggy.setVariant(i);
-          setMood(moodState);
           document.querySelectorAll('.skin-chip').forEach((c) => c.classList.toggle('active', +c.dataset.skin === i));
         };
         box.appendChild(el);
       });
     });
+  }
+
+  function buildLevelGrid() {
+    const grid = $('level-grid');
+    grid.innerHTML = '';
+    $('levels-sub').textContent = '已解锁 ' + progress.unlocked + ' / ' + LEVEL_COUNT + ' 关';
+    for (let n = 1; n <= LEVEL_COUNT; n++) {
+      const lv = window.getLevel(n);
+      const unlocked = n <= progress.unlocked;
+      const best = progress.best[n];
+      const cell = document.createElement('div');
+      cell.className = 'level-cell' + (unlocked ? '' : ' locked') + (best ? ' cleared' : '') + (n === levelNum ? ' current' : '');
+      cell.innerHTML = '<div class="num">' + n + '</div><div class="nm">' + (unlocked ? lv.name : '未解锁') + '</div>' +
+        '<div class="st">' + (best ? best.grade : '') + '</div>';
+      if (unlocked) cell.onclick = () => { S.unlock(); S.click(); startLevel(n); };
+      grid.appendChild(cell);
+    }
+  }
+
+  function showLevels(from) {
+    S.click();
+    buildLevelGrid();
+    state = 'levels';
+    show('title', false); show('pause', false); show('result', false); show('levels', true);
+    $('hud').classList.remove('visible');
+    $('touch').classList.remove('visible');
+    showLevels._from = from || 'title';
+  }
+
+  function loadLevel(n) {
+    levelNum = THREE.MathUtils.clamp(n, 1, LEVEL_COUNT);
+    LEVEL = window.getLevel(levelNum);
+    if (world) { world.dispose(); world = null; }
+    world = window.buildWorld(scene, renderer, LEVEL);
+    resetLevel();
   }
 
   function resetLevel() {
@@ -133,16 +158,15 @@
     bloomed = new Set();
     activeCheckpoint = 'P00';
     const start = LEVEL.byId.P00;
-    respawnPos.set(start.x, start.y, start.z + 0.4);
-    player.pos.copy(respawnPos);
+    player.pos.set(start.x, start.y, start.z + 0.4);
     player.vel.set(0, 0, 0);
     player.grounded = true;
     player.ground = start;
     player.jumpsLeft = 2;
     player.coyote = 0.14;
     player.jumpBuffer = 0;
-    player.idleTime = 1;
-    player.yaw = 0.39;
+    player.idleTime = 0;
+    player.yaw = Math.PI; // 面朝前进方向（-Z），背对镜头
     world.lanternControllers.forEach((l) => l.reset());
     world.dewObjects.forEach((d) => { d.visible = true; d.userData.collected = false; });
     world.budControllers.forEach((b) => b.ctrl.bloomReset());
@@ -150,26 +174,29 @@
     eggy.resetPose();
     eggy.root.position.copy(player.pos);
     eggy.root.rotation.y = player.yaw;
-    setMood('normal');
     updateHUD();
   }
 
-  function startGame() {
+  function startLevel(n) {
     S.unlock(); S.click();
-    resetLevel();
+    loadLevel(n);
     state = 'playing';
-    show('title', false); show('pause', false); show('result', false);
+    show('title', false); show('levels', false); show('pause', false); show('result', false);
     $('hud').classList.add('visible');
     if (window.matchMedia('(pointer:coarse)').matches) $('touch').classList.add('visible');
-    toast('跟着星露，一路向云海深处出发 ✦', 2.4);
+    toast('第 ' + levelNum + ' 关 · ' + LEVEL.name + '  ✦', 2.0);
+  }
+  function startGame() {
+    // 从上次解锁的最新关开始，仍可经选关回到任意已解锁关卡
+    startLevel(Math.min(progress.unlocked, LEVEL_COUNT));
   }
   function goHome() {
     S.click();
     state = 'title';
-    show('pause', false); show('result', false); show('title', true);
+    show('levels', false); show('pause', false); show('result', false); show('title', true);
     $('hud').classList.remove('visible');
     $('touch').classList.remove('visible');
-    resetLevel();
+    loadLevel(Math.min(progress.unlocked, LEVEL_COUNT));
     eggy.setWaveLoop(true);
     eggy.playWave();
   }
@@ -195,6 +222,7 @@
     eggy.playWave();
     world.setGreatTreeIgnite();
     S.win();
+    const summit = LEVEL.byId[LEVEL.goalId];
     const peak = player.pos.clone().add(new THREE.Vector3(0, 3, -1));
     world.particles.burst(peak, 0xffe4a3, 90, { speed: 6, life: 1.6, size: 0.9, up: 3 });
     toast('星芽之树，亮起来了！', 2.6);
@@ -202,13 +230,23 @@
   }
   function showResult() {
     state = 'result';
-    const score = stats.dews * 10 + stats.buds * 35 + Math.max(0, 600 - Math.floor(stats.time) * 2) - stats.falls * 20;
-    const grade = score >= 950 ? 'S' : score >= 720 ? 'A' : score >= 480 ? 'B' : 'C';
+    const score = stats.dews * 10 + stats.buds * 35 + Math.max(0, 420 - Math.floor(stats.time) * 2) - stats.falls * 20;
+    const grade = score >= 620 ? 'S' : score >= 460 ? 'A' : score >= 300 ? 'B' : 'C';
+    const isLast = levelNum >= LEVEL_COUNT;
+    $('res-kicker').textContent = isLast ? '全部 20 关 · 星芽盛放' : '星芽之树已点亮';
+    $('res-title').textContent = isLast ? '云海花园全部通关！' : '第 ' + levelNum + ' 关完成 · ' + LEVEL.name;
     $('grade').textContent = grade;
     $('res-dew').textContent = stats.dews + ' / ' + LEVEL.dews.length;
-    $('res-bud').textContent = stats.buds + ' / 8';
+    $('res-bud').textContent = stats.buds + ' / ' + LEVEL.budPlatforms.length;
     $('res-time').textContent = formatTime(stats.time);
     $('res-fall').textContent = stats.falls;
+    $('btn-next').style.display = isLast ? 'none' : '';
+    // 解锁下一关并记录最佳成绩
+    if (!isLast) progress.unlocked = Math.max(progress.unlocked, levelNum + 1);
+    const rank = { S: 4, A: 3, B: 2, C: 1 };
+    const prev = progress.best[levelNum];
+    if (!prev || rank[grade] > rank[prev.grade]) progress.best[levelNum] = { grade, dew: stats.dews, time: stats.time };
+    saveProgress();
     show('result', true);
   }
 
@@ -290,12 +328,14 @@
           player.vel.y = JUMP_V;
           player.grounded = false; player.ground = null;
           player.jumpsLeft = 1; player.coyote = 0; player.jumpBuffer = 0;
+          eggy.triggerJump();
           eggy.pulseSquash(0.8);
           world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.1, 0)), 0xfff3dc, 10, { speed: 2.2, life: 0.5, size: 0.42, up: 0.5 });
           S.jump();
         } else if (player.jumpsLeft > 0) {
           player.vel.y = DOUBLE_JUMP_V;
           player.jumpsLeft = 0; player.jumpBuffer = 0;
+          eggy.triggerJump();
           eggy.pulseSquash(0.7);
           world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.2, 0)), 0xffd8a8, 18, { speed: 3.6, life: 0.65, size: 0.5, up: 0.3 });
           S.doubleJump();
@@ -335,6 +375,7 @@
           player.jumpsLeft = 1;
           const mush = world.mushroomControllers.get(landed.id);
           if (mush) mush.bounce();
+          eggy.triggerJump();
           eggy.pulseSquash(1.2);
           world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xff9d8f, 26, { speed: 4.2, life: 0.8, size: 0.6, up: 2.2 });
           S.spring();
@@ -346,10 +387,9 @@
           world.particles.burst(new THREE.Vector3(landed.currX, landed.currY + 0.6, landed.currZ), 0xffb5ce, 34, { speed: 3.6, life: 1.1, size: 0.7, up: 2.0 });
           world.particles.burst(new THREE.Vector3(landed.currX, landed.currY + 0.6, landed.currZ), 0xffe29a, 18, { speed: 2.6, life: 1.2, size: 0.55, up: 2.4 });
           S.bloom();
-          toast('花苞绽放  ✿ ' + stats.buds + ' / 8', 1.5);
+          toast('花苞绽放  ✿ ' + stats.buds + ' / ' + LEVEL.budPlatforms.length, 1.5);
         } else if (landed.kind === 'checkpoint' && activeCheckpoint !== landed.id) {
           activeCheckpoint = landed.id;
-          respawnPos.set(landed.currX, landed.currY, landed.currZ);
           const l = world.lanternControllers.get(landed.id);
           if (l) l.lightUp();
           world.particles.burst(new THREE.Vector3(landed.currX - landed.r * 0.42, landed.currY + 1.5, landed.currZ), 0xffd28a, 24, { speed: 2.5, life: 1.0, size: 0.6, up: 1.5 });
@@ -392,34 +432,31 @@
         stats.comboTimer -= dt;
         if (stats.comboTimer <= 0) stats.combo = 0;
       }
-      if (player.pos.y < -9) respawn();
+      if (player.pos.y < LEVEL.bounds.minY - 9) respawn();
 
-      // 角色朝向：移动时朝向速度方向并略微偏向镜头，静止时正面朝向镜头
+      // 角色朝向：朝移动方向，静止时保持当前朝向，绝不自动转回面对镜头
       const speed = Math.hypot(player.vel.x, player.vel.z);
-      if (speed > 0.45) player.idleTime = 0;
-      else player.idleTime += dt;
-      const camYaw = Math.atan2(CAM_OFFSET.x, CAM_OFFSET.z);
-      let targetYaw = camYaw;
-      if (player.idleTime < 0.35 && speed > 0.45) {
+      if (speed > 0.45) {
+        player.idleTime = 0;
         const moveYaw = Math.atan2(player.vel.x, player.vel.z);
-        const bias = player.grounded ? 0.32 : 0.48;
-        targetYaw = angleLerp(moveYaw, camYaw, bias);
+        player.yaw = angleLerp(player.yaw, moveYaw, Math.min(1, dt * 9));
+      } else {
+        player.idleTime += dt;
       }
-      player.yaw = angleLerp(player.yaw, targetYaw, Math.min(1, dt * 7));
-      setMood(player.grounded ? 'normal' : 'jump');
       updateHUD();
     } else if (state === 'finale') {
       finaleTimer += dt;
-      player.yaw = angleLerp(player.yaw, Math.atan2(CAM_OFFSET.x, CAM_OFFSET.z), Math.min(1, dt * 4));
+      player.yaw = angleLerp(player.yaw, CAM_YAW, Math.min(1, dt * 4));
+      const summit = LEVEL.byId[LEVEL.goalId];
       if (Math.random() < dt * 14) {
-        const summit = LEVEL.byId.P20;
         world.particles.burst(new THREE.Vector3(summit.x + (Math.random() - 0.5) * 5, summit.y + 1, summit.z - 0.6 + (Math.random() - 0.5) * 4),
           [0xffe4a3, 0xffb5ce, 0xc9b8ff][Math.floor(Math.random() * 3)], 6,
           { speed: 2.2, life: 1.8, size: 0.7, up: 3.4, spread: 0.8 });
       }
       if (finaleTimer > 2.6) showResult();
-    } else if (state === 'title') {
-      player.yaw = angleLerp(player.yaw, Math.atan2(CAM_OFFSET.x, CAM_OFFSET.z), Math.min(1, dt * 3));
+    } else if (state === 'title' || state === 'levels') {
+      // 仅标题/选关展示时面向镜头
+      player.yaw = angleLerp(player.yaw, CAM_YAW, Math.min(1, dt * 3));
     }
 
     if (toastTimer > 0) {
@@ -435,24 +472,24 @@
       speed: movingSpeed,
       vy: player.vel.y,
       grounded: player.grounded,
-      finale: state === 'finale' || state === 'result' || state === 'title',
+      finale: state === 'finale' || state === 'result' || state === 'title' || state === 'levels',
     });
 
     // 相机
     const camTarget = new THREE.Vector3();
-    if (state === 'title') {
+    if (state === 'title' || state === 'levels') {
       const a = Math.sin(perfTime * 0.28) * 0.5;
       camTarget.set(player.pos.x + 1.8 + a, player.pos.y + 2.7, player.pos.z + 5.8);
     } else if (state === 'finale' || state === 'result') {
-      camTarget.set(player.pos.x + 5.5, player.pos.y + 5.2, player.pos.z + 8.5);
+      camTarget.set(player.pos.x + 4.5, player.pos.y + 4.8, player.pos.z + 8.0);
     } else {
       camTarget.copy(player.pos).add(CAM_OFFSET);
-      camTarget.x += player.vel.x * 0.16;
-      camTarget.z += player.vel.z * 0.16;
+      camTarget.x += player.vel.x * 0.14;
+      camTarget.z += player.vel.z * 0.14;
     }
-    camera.position.lerp(camTarget, 1 - Math.exp(-(state === 'title' ? 2.5 : 4.5) * dt));
+    camera.position.lerp(camTarget, 1 - Math.exp(-(state === 'title' || state === 'levels' ? 2.5 : 4.5) * dt));
     const look = new THREE.Vector3();
-    if (state === 'title') look.set(player.pos.x - 0.55, player.pos.y + 1.15, player.pos.z);
+    if (state === 'title' || state === 'levels') look.set(player.pos.x - 0.55, player.pos.y + 1.15, player.pos.z);
     else if (state === 'finale' || state === 'result') look.set(player.pos.x - 0.2, player.pos.y + 2.2, player.pos.z - 1.2);
     else look.copy(player.pos).add(LOOK_AHEAD);
     camera.lookAt(look);
@@ -487,11 +524,16 @@
   $('btn-mute').onclick = toggleMute;
   $('btn-mute-title').onclick = toggleMute;
   $('btn-start').onclick = startGame;
+  $('btn-levels').onclick = () => showLevels('title');
+  $('btn-levels-back').onclick = goHome;
   $('btn-pause').onclick = togglePause;
   $('btn-resume').onclick = togglePause;
-  $('btn-restart-pause').onclick = startGame;
+  $('btn-restart-pause').onclick = () => startLevel(levelNum);
+  $('btn-pause-levels').onclick = () => showLevels('pause');
   $('btn-home').onclick = goHome;
-  $('btn-replay').onclick = startGame;
+  $('btn-next').onclick = () => startLevel(Math.min(LEVEL_COUNT, levelNum + 1));
+  $('btn-replay').onclick = () => startLevel(levelNum);
+  $('btn-result-levels').onclick = () => showLevels('result');
   $('btn-result-home').onclick = goHome;
 
   // 触控摇杆
@@ -529,17 +571,14 @@
   Promise.all([window.createEggy(renderer)]).then(([e]) => {
     eggy = e;
     scene.add(eggy.root);
-    world = window.buildWorld(scene, renderer, LEVEL);
-    buildMoodImages();
+    const startAt = parseInt((location.search.match(/level=(\d+)/) || [])[1], 10);
+    loadLevel(isNaN(startAt) ? 1 : startAt);
     buildSkinChips();
-    resetLevel();
-    eggy.setWaveLoop(true);
-    eggy.playWave();
     $('load-text').textContent = '浮岛已苏醒';
     setTimeout(() => {
       show('loading', false);
-      if (location.search.includes('play=1')) startGame();
-      else { show('title', true); state = 'title'; }
+      if (location.search.includes('play=1')) startLevel(isNaN(startAt) ? 1 : startAt);
+      else { show('title', true); state = 'title'; eggy.setWaveLoop(true); eggy.playWave(); }
     }, 350);
     requestAnimationFrame(frame);
   }).catch((err) => {
