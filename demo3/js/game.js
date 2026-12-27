@@ -261,8 +261,8 @@
     eggy.setWaveLoop(true); eggy.playWave();
   }
   function togglePause() {
-    if (state === 'playing') { state = 'paused'; show('pause', true); syncTouch(); }
-    else if (state === 'paused') { state = 'playing'; show('pause', false); syncTouch(); }
+    if (state === 'playing') { state = 'paused'; show('pause', true); syncTouch(); S.pauseBgm(); }
+    else if (state === 'paused') { state = 'playing'; show('pause', false); syncTouch(); S.resumeBgm(); }
   }
   function moveLane(dir) {
     if (state !== 'playing') return;
@@ -405,6 +405,10 @@
       if (e.code === 'Space') { if (state === 'playing') jump(); else if (state === 'title') startGame(); }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
     });
+    // 首次任意交互即解锁并循环播放 BGM（浏览器自动播放策略）
+    const firstUnlock = () => { S.unlock(); window.removeEventListener('pointerdown', firstUnlock); window.removeEventListener('keydown', firstUnlock); };
+    window.addEventListener('pointerdown', firstUnlock);
+    window.addEventListener('keydown', firstUnlock);
     // 触控滑动变道
     let sx = 0, sy = 0;
     window.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });

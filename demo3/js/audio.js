@@ -1,4 +1,4 @@
-/* 程序化氛围音效：无需外部音频文件 */
+/* 音效 + 自定义 BGM 循环播放 */
 (function () {
   'use strict';
 
@@ -7,25 +7,44 @@
       this.ctx = null;
       this.master = null;
       this.muted = false;
-      this.padTimer = null;
-      this.chordIndex = 0;
+      this.bgm = null;
+      this.bgmUrl = 'assets/bgm.mp3';
     }
     unlock() {
       if (this.ctx) {
         if (this.ctx.state === 'suspended') this.ctx.resume();
-        return;
+      } else {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          this.ctx = new AC();
+          this.master = this.ctx.createGain();
+          this.master.gain.value = this.muted ? 0 : 0.55;
+          this.master.connect(this.ctx.destination);
+        }
       }
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      this.ctx = new AC();
-      this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.55;
-      this.master.connect(this.ctx.destination);
-      this.startAmbient();
+      this.startBgm();
     }
+    startBgm() {
+      if (!this.bgm) {
+        const a = new Audio(this.bgmUrl);
+        a.loop = true;
+        a.volume = 0.5;
+        a.muted = this.muted;
+        a.preload = 'auto';
+        this.bgm = a;
+      }
+      this.bgm.muted = this.muted;
+      if (this.bgm.paused) {
+        const p = this.bgm.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+    }
+    pauseBgm() { if (this.bgm) this.bgm.pause(); }
+    resumeBgm() { if (this.bgm) this.startBgm(); }
     setMuted(m) {
       this.muted = m;
       if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.55, this.ctx.currentTime, 0.05);
+      if (this.bgm) this.bgm.muted = m;
     }
     tone(freq, dur, opts = {}) {
       if (!this.ctx || this.muted) return;
@@ -63,26 +82,6 @@
       filter.connect(gain);
       gain.connect(this.master);
       src.start(t);
-    }
-    startAmbient() {
-      // 柔和的黄昏氛围铺底，每 7 秒换一个和弦
-      const chords = [
-        [261.63, 329.63, 392.0, 493.88],
-        [220.0, 261.63, 329.63, 440.0],
-        [174.61, 220.0, 261.63, 349.23],
-        [196.0, 246.94, 293.66, 392.0],
-      ];
-      const playChord = () => {
-        if (!this.ctx || this.muted) return;
-        const notes = chords[this.chordIndex % chords.length];
-        this.chordIndex++;
-        notes.forEach((f, i) => {
-          this.tone(f, 6.8, { type: 'sine', vol: 0.022, attack: 1.4, delay: i * 0.12 });
-          this.tone(f * 2, 5.0, { type: 'triangle', vol: 0.006, attack: 1.8, delay: i * 0.12 + 0.3 });
-        });
-      };
-      playChord();
-      this.padTimer = setInterval(playChord, 6800);
     }
     jump() { this.tone(300, 0.22, { type: 'sine', to: 620, vol: 0.2, attack: 0.01 }); this.tone(450, 0.14, { type: 'triangle', to: 780, vol: 0.06 }); }
     doubleJump() { this.tone(480, 0.24, { type: 'sine', to: 960, vol: 0.16 }); this.noise(0.12, 0.05, 1800); }
