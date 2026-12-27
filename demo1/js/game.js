@@ -89,6 +89,9 @@
   function updateHUD() {
     const B = LEVEL.bounds;
     $('zone-name').textContent = '第 ' + levelNum + ' 关 · ' + LEVEL.name;
+    const badge = $('tier-badge');
+    badge.textContent = LEVEL.tierInfo.label;
+    badge.style.setProperty('--tier-color', LEVEL.tierInfo.color);
     $('stat-dew').textContent = stats.dews;
     $('stat-dew-total').textContent = LEVEL.dews.length;
     $('stat-bud').textContent = stats.buds;
@@ -120,13 +123,24 @@
   function buildLevelGrid() {
     const grid = $('level-grid');
     grid.innerHTML = '';
-    $('levels-sub').textContent = '已解锁 ' + progress.unlocked + ' / ' + LEVEL_COUNT + ' 关';
+    $('levels-sub').textContent = '已解锁 ' + progress.unlocked + ' / ' + LEVEL_COUNT + ' 关 · 由易到难';
+    const legend = $('tier-legend');
+    if (legend && !legend.childElementCount) {
+      window.LEVEL_TIERS.forEach((t) => {
+        const s = document.createElement('span');
+        s.style.setProperty('--tier-color', t.color);
+        s.innerHTML = '<i></i>' + t.label;
+        legend.appendChild(s);
+      });
+    }
     for (let n = 1; n <= LEVEL_COUNT; n++) {
       const lv = window.getLevel(n);
       const unlocked = n <= progress.unlocked;
       const best = progress.best[n];
       const cell = document.createElement('div');
       cell.className = 'level-cell' + (unlocked ? '' : ' locked') + (best ? ' cleared' : '') + (n === levelNum ? ' current' : '');
+      cell.style.setProperty('--tier-color', unlocked ? lv.tierInfo.color : '#c4b6ac');
+      cell.title = '第 ' + n + ' 关 · ' + lv.name + ' · ' + lv.tierInfo.label;
       cell.innerHTML = '<div class="num">' + n + '</div><div class="nm">' + (unlocked ? lv.name : '未解锁') + '</div>' +
         '<div class="st">' + (best ? best.grade : '') + '</div>';
       if (unlocked) cell.onclick = () => { S.unlock(); S.click(); startLevel(n); };
@@ -235,6 +249,8 @@
     const isLast = levelNum >= LEVEL_COUNT;
     $('res-kicker').textContent = isLast ? '全部 20 关 · 星芽盛放' : '星芽之树已点亮';
     $('res-title').textContent = isLast ? '云海花园全部通关！' : '第 ' + levelNum + ' 关完成 · ' + LEVEL.name;
+    const rt = $('res-tier');
+    if (rt) { rt.textContent = LEVEL.tierInfo.label; rt.style.setProperty('--tier-color', LEVEL.tierInfo.color); }
     $('grade').textContent = grade;
     $('res-dew').textContent = stats.dews + ' / ' + LEVEL.dews.length;
     $('res-bud').textContent = stats.buds + ' / ' + LEVEL.budPlatforms.length;

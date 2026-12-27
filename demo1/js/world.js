@@ -2,17 +2,8 @@
 (function () {
   'use strict';
 
-  const PALETTES = [
-    { grass: 0x76c99a, grassHi: 0x96dfb1, rim: 0xf7e4c8, rock: 0xb9856e, flowers: [0xf2766a, 0xf7c24b, 0xfff0dc, 0xf08fb4] },
-    { grass: 0x6fc4be, grassHi: 0x90ddd4, rim: 0xf7e7d2, rock: 0xa87b90, flowers: [0xa88ee8, 0xf5cf72, 0xfbe9e2, 0x74bfe8] },
-    { grass: 0x9989cf, grassHi: 0xb8a8e6, rim: 0xf4d9c0, rock: 0x776394, flowers: [0xf7c266, 0xef92b8, 0xc9b2f5, 0xfae5c4] },
-    { grass: 0xeeb3a6, grassHi: 0xf8cebf, rim: 0xfff2df, rock: 0xc29284, flowers: [0xff8f9e, 0xffd46a, 0xfff5e6, 0xf6a8cf] },
-    { grass: 0x8ab8e0, grassHi: 0xb2d6f5, rim: 0xf0f6ff, rock: 0x7b89ab, flowers: [0xffe08a, 0xbfe4ff, 0xf4ecff, 0xa9d8f5] },
-  ];
-  const SKY_DAY = { top: new THREE.Color(0x4e94c8), mid: new THREE.Color(0xf0a681), bottom: new THREE.Color(0xf7d6b7), sun: new THREE.Color(0xffd79b), fog: new THREE.Color(0xe8b79e) };
-  const SKY_NIGHT = { top: new THREE.Color(0x1b214e), mid: new THREE.Color(0x8d4d76), bottom: new THREE.Color(0xd99282), sun: new THREE.Color(0xffcaa0), fog: new THREE.Color(0x7a5272) };
-
   function seeded(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+  function hexToRgb(hex) { return [(hex >> 16 & 255) / 255, (hex >> 8 & 255) / 255, (hex & 255) / 255]; }
   function radialTexture() {
     const c = document.createElement('canvas'); c.width = c.height = 128;
     const g = c.getContext('2d');
@@ -115,16 +106,17 @@
     const texGlow = radialTexture();
     const particles = new Particles(root, 650, texGlow);
     const B = LEVEL.bounds;
+    const T = LEVEL.theme;
     const spanZ = B.maxZ - B.minZ;
     const midZ = (B.maxZ + B.minZ) / 2;
     const baseY = B.minY;
 
-    // 天空渐变球
+    // 天空渐变球（本关专属配色）
     const skyUniforms = {
-      uTop: { value: SKY_DAY.top.clone() },
-      uMid: { value: SKY_DAY.mid.clone() },
-      uBottom: { value: SKY_DAY.bottom.clone() },
-      uSunColor: { value: SKY_DAY.sun.clone() },
+      uTop: { value: new THREE.Color(T.skyTop) },
+      uMid: { value: new THREE.Color(T.skyMid) },
+      uBottom: { value: new THREE.Color(T.skyBottom) },
+      uSunColor: { value: new THREE.Color(T.sun) },
       uSunDir: { value: new THREE.Vector3(-0.42, 0.16, -0.89).normalize() },
     };
     const sky = new THREE.Mesh(
@@ -175,9 +167,9 @@
     root.add(stars);
 
     // 灯光
-    const hemi = new THREE.HemisphereLight(0xffe4cc, 0x7a6588, 0.62);
+    const hemi = new THREE.HemisphereLight(T.skyBottom, T.rock, T.hemiInt);
     root.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffd6a4, 1.15);
+    const sun = new THREE.DirectionalLight(T.sun, T.sunInt);
     sun.position.set(-18, 28, 12);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -190,15 +182,15 @@
     sun.shadow.normalBias = 0.025;
     root.add(sun);
     root.add(sun.target);
-    const fill = new THREE.DirectionalLight(0xa8c8f5, 0.28);
+    const fill = new THREE.DirectionalLight(T.skyTop, 0.28);
     fill.position.set(16, 12, -20);
     root.add(fill);
 
-    scene.fog = new THREE.FogExp2(SKY_DAY.fog.clone(), 0.0044);
+    scene.fog = new THREE.FogExp2(new THREE.Color(T.fog), 0.0044);
 
-    // 软云材质
-    const cloudMatDay = new THREE.MeshStandardMaterial({ color: 0xfff2e8, roughness: 1, metalness: 0, transparent: true, opacity: 0.84 });
-    const cloudMatPink = new THREE.MeshStandardMaterial({ color: 0xf6cdcb, roughness: 1, metalness: 0, transparent: true, opacity: 0.72 });
+    // 软云材质（本关配色）
+    const cloudMatDay = new THREE.MeshStandardMaterial({ color: T.cloudA, roughness: 1, metalness: 0, transparent: true, opacity: 0.84 });
+    const cloudMatPink = new THREE.MeshStandardMaterial({ color: T.cloudB, roughness: 1, metalness: 0, transparent: true, opacity: 0.72 });
     const cloudGeo = new THREE.SphereGeometry(1, 12, 10);
     const clouds = [];
     const cloudCount = Math.max(30, Math.floor(spanZ * 0.55));
@@ -229,20 +221,20 @@
     }
 
     // 共享几何与材质
-    const matRim = new THREE.MeshStandardMaterial({ color: 0xfff4de, roughness: 0.7 });
-    const matStem = new THREE.MeshStandardMaterial({ color: 0x6dbb86, roughness: 0.9 });
+    const matRim = new THREE.MeshStandardMaterial({ color: T.rim, roughness: 0.7 });
+    const matStem = new THREE.MeshStandardMaterial({ color: T.grass, roughness: 0.9 });
     const matGold = new THREE.MeshStandardMaterial({ color: 0xffe39a, roughness: 0.35, emissive: 0xffb84d, emissiveIntensity: 0.35 });
     const petalGeo = new THREE.SphereGeometry(0.11, 8, 6);
     const stemGeo = new THREE.CylinderGeometry(0.025, 0.035, 0.34, 6);
     const grassGeo = new THREE.ConeGeometry(0.06, 0.32, 5);
     const pebbleGeo = new THREE.DodecahedronGeometry(0.14, 0);
-    const zoneMats = PALETTES.map((p) => ({
-      grass: new THREE.MeshStandardMaterial({ color: p.grass, roughness: 0.9 }),
-      grassHi: new THREE.MeshStandardMaterial({ color: p.grassHi, roughness: 0.88 }),
-      rock: new THREE.MeshStandardMaterial({ color: p.rock, roughness: 0.95, flatShading: true }),
-      flowerMats: p.flowers.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, emissive: c, emissiveIntensity: 0.08 })),
-      tuft: new THREE.MeshStandardMaterial({ color: p.grassHi, roughness: 0.9 }),
-    }));
+    const zm = {
+      grass: new THREE.MeshStandardMaterial({ color: T.grass, roughness: 0.9 }),
+      grassHi: new THREE.MeshStandardMaterial({ color: T.grassHi, roughness: 0.88 }),
+      rock: new THREE.MeshStandardMaterial({ color: T.rock, roughness: 0.95, flatShading: true }),
+      flowerMats: T.flowers.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, emissive: c, emissiveIntensity: 0.08 })),
+      tuft: new THREE.MeshStandardMaterial({ color: T.grassHi, roughness: 0.9 }),
+    };
 
     function makeFlower(zm, scale, colorIdx) {
       const g = new THREE.Group();
@@ -437,7 +429,6 @@
     let greatTree = null;
 
     LEVEL.platforms.forEach((p, idx) => {
-      const zm = zoneMats[p.zone];
       const g = new THREE.Group();
       g.position.set(p.x, p.y, p.z);
 
@@ -447,7 +438,7 @@
       const lawn = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.94, p.r * 0.94, 0.06, 32), zm.grassHi);
       lawn.position.y = 0.015; lawn.receiveShadow = true;
       g.add(lawn);
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(p.r * 0.985, 0.075, 8, 40), p.zone === 2 ? matRim : matRim);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(p.r * 0.985, 0.075, 8, 40), matRim);
       rim.rotation.x = Math.PI / 2; rim.position.y = -0.02;
       g.add(rim);
       const depth = p.r * 1.45 + 0.45;
@@ -582,15 +573,15 @@
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
     moteGeo.setAttribute('aPhase', new THREE.BufferAttribute(motePhase, 1));
-    const moteUniforms = { uTime: { value: 0 }, uMap: { value: texGlow } };
+    const moteUniforms = { uTime: { value: 0 }, uMap: { value: texGlow }, uColor: { value: new THREE.Color(T.mote) } };
     const motes = new THREE.Points(moteGeo, new THREE.ShaderMaterial({
       uniforms: moteUniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: `attribute float aPhase; uniform float uTime; varying float vA;
         void main(){ vec3 p=position; p.y+=sin(uTime*0.7+aPhase)*0.8; p.x+=cos(uTime*0.45+aPhase)*0.6;
           vA=0.35+0.35*sin(uTime*1.6+aPhase*2.0);
           vec4 mv=modelViewMatrix*vec4(p,1.0); gl_PointSize=(1.6+1.4*sin(aPhase))*(220.0/max(1.0,-mv.z)); gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: `uniform sampler2D uMap; varying float vA;
-        void main(){ float a=texture2D(uMap,gl_PointCoord).a*vA; if(a<0.01)discard; gl_FragColor=vec4(1.0,0.93,0.72,a); }`,
+      fragmentShader: `uniform sampler2D uMap; uniform vec3 uColor; varying float vA;
+        void main(){ float a=texture2D(uMap,gl_PointCoord).a*vA; if(a<0.01)discard; gl_FragColor=vec4(uColor,a); }`,
     }));
     root.add(motes);
 
@@ -600,8 +591,8 @@
       const side = i % 2 ? 1 : -1;
       const g = new THREE.Group();
       const r = 2 + seeded(i * 17) * 3;
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.9, 0.4, 12), zoneMats[i % zoneMats.length].grass);
-      const rock = new THREE.Mesh(new THREE.ConeGeometry(r * 0.9, r * 1.4, 9), zoneMats[i % zoneMats.length].rock);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.9, 0.4, 12), zm.grass);
+      const rock = new THREE.Mesh(new THREE.ConeGeometry(r * 0.9, r * 1.4, 9), zm.rock);
       rock.rotation.x = Math.PI; rock.position.y = -r * 0.7 - 0.2;
       g.add(cap, rock);
       g.position.set(side * (24 + seeded(i * 5) * 24), baseY + 2 + seeded(i * 9) * 18, B.maxZ + 12 - i * (spanZ + 24) / farCount);
@@ -609,17 +600,10 @@
     }
 
     function update(dt, t, playerPos) {
-      // 天空随本关主题在黄昏→星夜间取值
-      const night = LEVEL.night;
-      skyUniforms.uTop.value.copy(SKY_DAY.top).lerp(SKY_NIGHT.top, night);
-      skyUniforms.uMid.value.copy(SKY_DAY.mid).lerp(SKY_NIGHT.mid, night);
-      skyUniforms.uBottom.value.copy(SKY_DAY.bottom).lerp(SKY_NIGHT.bottom, night);
-      skyUniforms.uSunColor.value.copy(SKY_DAY.sun).lerp(SKY_NIGHT.sun, night);
-      scene.fog.color.copy(SKY_DAY.fog).lerp(SKY_NIGHT.fog, night);
+      // 天空/雾/星光固定为本关主题配色
+      const night = T.night;
       starUniforms.uOpacity.value = THREE.MathUtils.smoothstep(night, 0.25, 0.95) * 0.9;
       starUniforms.uTime.value = t;
-      sun.intensity = 1.45 - night * 0.45;
-      hemi.intensity = 0.95 - night * 0.2;
       moteUniforms.uTime.value = t;
 
       // 跟随玩家的阴影相机
