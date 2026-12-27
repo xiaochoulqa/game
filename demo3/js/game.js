@@ -1,0 +1,402 @@
+/* 云海疾走 · 三道无尽跑酷变道躲避（复用同一蛋仔角色） */
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const S = window.gameSound;
+  const clamp = THREE.MathUtils.clamp;
+  const LANES = [-2.4, 0, 2.4];
+  const GRAVITY = 26, JUMP_V = 10.4;
+
+  let renderer, scene, camera, eggy, texGlow;
+  let state = 'title', skinIndex = +(localStorage.getItem('skyEggySkin') || 0);
+  let perf = 0, last = 0, elapsed = 0, dist = 0, speed = 11, spawnAcc = 0, toastTimer = 0;
+  let lane = 1, px = 0, py = 0, vy = 0, grounded = true;
+  let stats = { score: 0, dew: 0, combo: 0 };
+  let best = +(localStorage.getItem('skyEggyDashBest') || 0);
+  let tiles = [], objects = [], cloudGroups = [], motes = null;
+
+  function radialTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,0.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  }
+  function seeded(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+
+  function init() {
+    const canvas = $('scene');
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
+
+    scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0xdfb8b8, 0.012);
+    camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 500);
+    camera.position.set(0, 4.6, 9.2);
+    camera.lookAt(0, 1.1, -8);
+
+    texGlow = radialTexture();
+    buildScene();
+
+    window.createEggy(renderer).then((e) => {
+      eggy = e; scene.add(eggy.root);
+      eggy.setVariant(skinIndex); eggy.setWaveLoop(true); eggy.playWave();
+      buildSkinChips();
+      $('load-text').textContent = '云道已铺开';
+      setTimeout(() => { show('loading', false); show('title', true); state = 'title'; }, 300);
+    });
+    bindUI();
+    window.addEventListener('resize', onResize);
+    last = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  function buildScene() {
+    // 天空
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(320, 28, 18), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      uniforms: { uTop: { value: new THREE.Color(0x527fb8) }, uMid: { value: new THREE.Color(0xee9e8c) }, uBottom: { value: new THREE.Color(0xfbdcc2) } },
+      vertexShader: `varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `varying vec3 vD; uniform vec3 uTop,uMid,uBottom;
+        void main(){ float h=normalize(vD).y; vec3 c=h>0.0?mix(uMid,uTop,pow(clamp(h,0.0,1.0),0.7)):mix(uMid,uBottom,pow(clamp(-h,0.0,1.0),0.6));
+          gl_FragColor=vec4(c,1.0); }`,
+    }));
+    sky.frustumCulled = false; scene.add(sky);
+
+    const hemi = new THREE.HemisphereLight(0xffe4cc, 0x8a7290, 0.72); scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xffd7a8, 1.2);
+    sun.position.set(-14, 24, 10); sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024); sun.shadow.camera.left = -12; sun.shadow.camera.right = 12;
+    sun.shadow.camera.top = 12; sun.shadow.camera.bottom = -12; sun.shadow.camera.far = 70;
+    sun.shadow.bias = -0.0006; scene.add(sun); scene.add(sun.target);
+
+    // 三条浮空石道（分段循环滚动）
+    const tileLen = 6, tileCount = 18;
+    const tileMat = new THREE.MeshStandardMaterial({ color: 0x9fd9b4, roughness: 0.9 });
+    const tileHi = new THREE.MeshStandardMaterial({ color: 0xbce8c8, roughness: 0.88 });
+    const sideMat = new THREE.MeshStandardMaterial({ color: 0xc59a84, roughness: 0.95, flatShading: true });
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xfff2dc, transparent: true, opacity: 0.5 });
+    for (let i = 0; i < tileCount; i++) {
+      const g = new THREE.Group();
+      for (let l = 0; l < 3; l++) {
+        const laneG = new THREE.Group();
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.32, tileLen - 0.18), tileMat);
+        cap.position.y = -0.16; cap.receiveShadow = true; laneG.add(cap);
+        const top = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.05, tileLen - 0.3), tileHi);
+        top.position.y = 0.015; top.receiveShadow = true; laneG.add(top);
+        const under = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.6, 6), sideMat);
+        under.rotation.x = Math.PI; under.position.y = -1.1; laneG.add(under);
+        laneG.position.x = LANES[l];
+        g.add(laneG);
+      }
+      // 路面分隔微光
+      [-1.2, 1.2].forEach((x) => {
+        const line = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, tileLen - 0.5), lineMat);
+        line.position.set(x, 0.05, 0); g.add(line);
+      });
+      g.position.z = 6 - i * tileLen;
+      scene.add(g); tiles.push(g);
+    }
+    const trackSpan = tileCount * tileLen;
+    tiles._span = trackSpan;
+
+    // 云与远景浮岛
+    const cloudGeo = new THREE.SphereGeometry(1, 10, 8);
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xfff3ec, roughness: 1, transparent: true, opacity: 0.8 });
+    const cloudMatP = new THREE.MeshStandardMaterial({ color: 0xf7d5d6, roughness: 1, transparent: true, opacity: 0.66 });
+    for (let i = 0; i < 30; i++) {
+      const cg = new THREE.Group();
+      const n = 3 + Math.floor(seeded(i + 2) * 3);
+      for (let j = 0; j < n; j++) {
+        const m = new THREE.Mesh(cloudGeo, j % 3 === 0 ? cloudMatP : cloudMat);
+        const s = 1.5 + seeded(i * 11 + j * 3) * 2.4;
+        m.scale.set(s * 1.7, s * 0.55, s * 1.2);
+        m.position.set((j - n / 2) * 1.5, seeded(i * 7 + j) * 0.4, (seeded(i * 5 + j) - 0.5) * 1.2);
+        cg.add(m);
+      }
+      const side = i % 2 ? 1 : -1;
+      cg.position.set(side * (10 + seeded(i * 3) * 22), -4 + seeded(i * 9) * 16, 10 - i * 5.5);
+      cg.userData.baseY = cg.position.y; cg.userData.phase = seeded(i * 13) * 6.28;
+      scene.add(cg); cloudGroups.push(cg);
+    }
+    // 漂浮微光
+    const mc = 260, mp = new Float32Array(mc * 3), mph = new Float32Array(mc);
+    for (let i = 0; i < mc; i++) {
+      mp[i * 3] = (seeded(i * 3) - 0.5) * 28;
+      mp[i * 3 + 1] = -1 + seeded(i * 7) * 12;
+      mp[i * 3 + 2] = 8 - seeded(i * 11) * 110;
+      mph[i] = seeded(i * 13) * 6.28;
+    }
+    const mg = new THREE.BufferGeometry();
+    mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
+    mg.setAttribute('aPhase', new THREE.BufferAttribute(mph, 1));
+    motes = new THREE.Points(mg, new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uMap: { value: texGlow } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `attribute float aPhase; uniform float uTime; varying float vA;
+        void main(){ vec3 p=position; p.y+=sin(uTime*0.8+aPhase)*0.6; vA=0.35+0.3*sin(uTime*1.8+aPhase);
+          vec4 mv=modelViewMatrix*vec4(p,1.0); gl_PointSize=(1.6+1.2*sin(aPhase))*(200.0/max(1.0,-mv.z)); gl_Position=projectionMatrix*mv; }`,
+      fragmentShader: `uniform sampler2D uMap; varying float vA;
+        void main(){ float a=texture2D(uMap,gl_PointCoord).a*vA; if(a<0.01)discard; gl_FragColor=vec4(1.0,0.92,0.72,a); }`,
+    }));
+    scene.add(motes);
+  }
+
+  function makeObject(kind, laneIdx) {
+    const g = new THREE.Group();
+    if (kind === 'dew') {
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0),
+        new THREE.MeshStandardMaterial({ color: 0xffe8a2, roughness: 0.2, metalness: 0.12, emissive: 0xf5b23e, emissiveIntensity: 0.55 }));
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: texGlow, color: 0xffd98a, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+      halo.scale.setScalar(1.05); g.add(core, halo);
+      g.userData = { kind, lane: laneIdx, y: 0.95 };
+    } else if (kind === 'low') {
+      // 可跳过的小石栏
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.55, 0.42),
+        new THREE.MeshStandardMaterial({ color: 0xb88a76, roughness: 0.9, flatShading: true }));
+      bar.position.y = 0.28; bar.castShadow = true; g.add(bar);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.09, 0.5),
+        new THREE.MeshStandardMaterial({ color: 0xffe2b0, roughness: 0.7 }));
+      cap.position.y = 0.58; g.add(cap);
+      g.userData = { kind, lane: laneIdx, height: 0.62 };
+    } else {
+      // 高石柱，必须变道
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.72, 0),
+        new THREE.MeshStandardMaterial({ color: 0x8e738f, roughness: 0.92, flatShading: true }));
+      rock.position.y = 0.72; rock.scale.set(1, 1.35, 0.9); rock.castShadow = true; g.add(rock);
+      const bud = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0xef7c9f, roughness: 0.6, emissive: 0xef7c9f, emissiveIntensity: 0.12 }));
+      bud.position.y = 1.65; g.add(bud);
+      g.userData = { kind, lane: laneIdx, height: 1.8 };
+    }
+    g.position.set(LANES[laneIdx], 0, -78);
+    scene.add(g); objects.push(g);
+    return g;
+  }
+
+  function spawnRow() {
+    const d = dist;
+    const gap = clamp(11 - d * 0.006, 5.6, 11);
+    const pattern = Math.random();
+    if (pattern < 0.22) {
+      // 纯星露行
+      const l = Math.floor(Math.random() * 3);
+      for (let j = 0; j < 3; j++) { const o = makeObject('dew', l); o.position.z = -78 - j * 1.6; }
+    } else if (pattern < 0.55) {
+      // 单障碍 + 星露
+      const l = Math.floor(Math.random() * 3);
+      const high = Math.random() < 0.55;
+      makeObject(high ? 'high' : 'low', l);
+      const other = (l + 1 + Math.floor(Math.random() * 2)) % 3;
+      makeObject('dew', other);
+    } else {
+      // 双障碍，留出一条安全道（或一道低栏可跳）
+      const safe = Math.floor(Math.random() * 3);
+      for (let l = 0; l < 3; l++) {
+        if (l === safe) { if (Math.random() < 0.6) makeObject('dew', l); }
+        else makeObject(Math.random() < 0.4 ? 'low' : 'high', l);
+      }
+    }
+    return gap;
+  }
+
+  function clearObjects() { objects.forEach((o) => scene.remove(o)); objects = []; }
+  function show(id, on) { $(id).classList.toggle('visible', !!on); }
+  function toast(msg, dur) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); toastTimer = dur || 1.6; }
+  function flash() { const el = $('flash'); el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 90); }
+  function buildSkinChips() {
+    ['title-skins', 'pause-skins'].forEach((id) => {
+      const box = $(id); box.innerHTML = '';
+      eggy.variants.forEach((v, i) => {
+        const el = document.createElement('div');
+        el.className = 'skin-chip' + (i === skinIndex ? ' active' : '');
+        el.dataset.skin = i; el.title = v.name;
+        el.onclick = () => {
+          S.unlock(); S.click(); skinIndex = i; eggy.setVariant(i);
+          localStorage.setItem('skyEggySkin', String(i));
+          document.querySelectorAll('.skin-chip').forEach((c) => c.classList.toggle('active', +c.dataset.skin === i));
+        };
+        box.appendChild(el);
+      });
+    });
+  }
+  function updateHUD() {
+    $('stat-score').textContent = stats.score;
+    $('stat-dist').textContent = Math.floor(dist);
+    $('stat-speed').textContent = (speed / 11).toFixed(1);
+    $('timer').textContent = Math.floor(dist) + 'm';
+  }
+  function startGame() {
+    S.unlock(); S.click(); clearObjects();
+    stats = { score: 0, dew: 0, combo: 0 };
+    elapsed = 0; dist = 0; speed = 11; spawnAcc = 0;
+    lane = 1; px = LANES[1]; py = 0; vy = 0; grounded = true;
+    eggy.setWaveLoop(false); eggy.resetPose();
+    eggy.root.position.set(px, py, 0); eggy.root.rotation.y = Math.PI;
+    state = 'playing';
+    show('title', false); show('pause', false); show('result', false);
+    $('hud').classList.add('visible');
+    if (window.matchMedia('(pointer:coarse)').matches) $('touch').classList.add('visible');
+    updateHUD(); toast('左右变道，空格跳跃！', 2.0);
+  }
+  function goHome() {
+    S.click(); state = 'title'; clearObjects();
+    show('pause', false); show('result', false); show('title', true);
+    $('hud').classList.remove('visible'); $('touch').classList.remove('visible');
+    py = 0; vy = 0; grounded = true; lane = 1; px = LANES[1];
+    eggy.root.position.set(px, 0, 0); eggy.root.rotation.y = 0;
+    eggy.setWaveLoop(true); eggy.playWave();
+  }
+  function togglePause() {
+    if (state === 'playing') { state = 'paused'; show('pause', true); $('touch').classList.remove('visible'); }
+    else if (state === 'paused') { state = 'playing'; show('pause', false); if (window.matchMedia('(pointer:coarse)').matches) $('touch').classList.add('visible'); }
+  }
+  function moveLane(dir) {
+    if (state !== 'playing') return;
+    const next = clamp(lane + dir, 0, 2);
+    if (next !== lane) { lane = next; S.click(); }
+  }
+  function jump() {
+    if (state !== 'playing' || !grounded) return;
+    vy = JUMP_V; grounded = false;
+    eggy.triggerJump(); eggy.pulseSquash(0.22); S.jump();
+  }
+  function endGame() {
+    state = 'result'; clearObjects();
+    $('hud').classList.remove('visible'); $('touch').classList.remove('visible');
+    const score = stats.score + Math.floor(dist * 0.6);
+    const newBest = score > best;
+    if (newBest) { best = score; localStorage.setItem('skyEggyDashBest', String(best)); }
+    const grade = score >= 1400 ? 'S' : score >= 850 ? 'A' : score >= 420 ? 'B' : 'C';
+    $('res-kicker').textContent = '云道到此为止';
+    $('res-title').textContent = newBest ? '刷新最高纪录！' : '本轮结算';
+    $('grade').textContent = grade;
+    $('res-score').textContent = score;
+    $('res-dist').textContent = Math.floor(dist) + ' m';
+    $('res-dew').textContent = stats.dew;
+    $('res-best').textContent = best;
+    show('result', true);
+    S.fall();
+    eggy.resetPose(); eggy.root.rotation.y = 0;
+  }
+
+  function step(dt) {
+    if (!eggy) return;
+    if (state === 'playing') {
+      elapsed += dt;
+      speed = 11 + Math.min(11, elapsed * 0.16);
+      dist += speed * dt;
+      // 变道插值
+      px += (LANES[lane] - px) * Math.min(1, dt * 14);
+      // 跳跃
+      if (!grounded) {
+        vy -= GRAVITY * dt; py += vy * dt;
+        if (py <= 0) { py = 0; vy = 0; grounded = true; eggy.pulseSquash(-0.18); S.land(); }
+      }
+      // 石道滚动
+      const dz = speed * dt;
+      tiles.forEach((t) => {
+        t.position.z += dz;
+        if (t.position.z > 12) t.position.z -= tiles._span;
+      });
+      // 生成
+      spawnAcc += dz;
+      if (spawnAcc >= 11) { spawnAcc -= spawnRow(); }
+      // 物件移动与碰撞
+      for (let i = objects.length - 1; i >= 0; i--) {
+        const o = objects[i];
+        o.position.z += dz;
+        if (o.userData.kind === 'dew') { o.rotation.y += dt * 2.2; o.position.y = 0.95 + Math.sin(perf * 3 + o.position.z * 0.2) * 0.12; }
+        else o.rotation.y += dt * 0.35;
+        const dLane = Math.abs(o.position.x - px);
+        const dZ = Math.abs(o.position.z - 0);
+        if (dLane < 0.95 && dZ < 0.72) {
+          if (o.userData.kind === 'dew') {
+            stats.dew++; stats.combo++;
+            stats.score += 15 + Math.min(30, stats.combo * 2);
+            S.collect(stats.combo); eggy.pulseSquash(0.12);
+            scene.remove(o); objects.splice(i, 1); continue;
+          } else {
+            const hit = o.userData.kind === 'low' ? py < o.userData.height : true;
+            if (hit) { flash(); endGame(); return; }
+          }
+        }
+        if (o.position.z > 11) { scene.remove(o); objects.splice(i, 1); }
+      }
+      updateHUD();
+    } else if (state === 'title' || state === 'result') {
+      // 标题/结算时石道缓慢流动
+      tiles.forEach((t) => { t.position.z += 2.4 * dt; if (t.position.z > 12) t.position.z -= tiles._span; });
+      py = 0; vy = 0; grounded = true;
+      let diff = 0 - eggy.root.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      eggy.root.rotation.y += diff * Math.min(1, dt * 3);
+    }
+    if (motes) motes.material.uniforms.uTime.value = perf;
+    cloudGroups.forEach((c) => { c.position.y = c.userData.baseY + Math.sin(perf * 0.6 + c.userData.phase) * 0.5; });
+    if (state === 'playing') {
+      eggy.root.position.set(px, py, 0);
+      eggy.root.rotation.y = Math.PI; // 背对镜头朝前跑
+      eggy.update(dt, { speed: 6.5, vy, grounded, finale: false });
+    } else {
+      eggy.root.position.set(px, 0, 0);
+      eggy.update(dt, { speed: 0, vy: 0, grounded: true, finale: false });
+    }
+  }
+
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; perf += dt;
+    if (eggy) step(dt);
+    if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
+    renderer.render(scene, camera);
+    requestAnimationFrame(loop);
+  }
+  function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+  function bindUI() {
+    $('btn-start').onclick = startGame;
+    $('btn-again').onclick = startGame;
+    $('btn-resume').onclick = togglePause;
+    $('btn-restart-pause').onclick = startGame;
+    $('btn-pause').onclick = togglePause;
+    $('btn-home').onclick = goHome;
+    $('btn-home-result').onclick = goHome;
+    $('touch-left').onclick = () => moveLane(-1);
+    $('touch-right').onclick = () => moveLane(1);
+    $('touch-jump').onclick = jump;
+    const mute = () => { S.setMuted(!S.muted); localStorage.setItem('skyEggyMute', S.muted ? '1' : '0'); syncMute(); };
+    $('btn-mute').onclick = mute; $('btn-mute-title').onclick = mute;
+    if (localStorage.getItem('skyEggyMute') === '1') S.setMuted(true);
+    syncMute();
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') togglePause();
+      if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') moveLane(-1);
+      if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') moveLane(1);
+      if (e.code === 'Space') { if (state === 'playing') jump(); else if (state === 'title') startGame(); }
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
+    });
+    // 触控滑动变道
+    let sx = 0, sy = 0;
+    window.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    window.addEventListener('touchend', (e) => {
+      if (state !== 'playing') return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) moveLane(dx > 0 ? 1 : -1);
+      else if (dy < -36) jump();
+    }, { passive: true });
+  }
+  function syncMute() {
+    const icon = S.muted ? '🔇' : '🔊';
+    $('btn-mute').textContent = icon; $('btn-mute-title').textContent = icon;
+  }
+  init();
+})();

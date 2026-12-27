@@ -13,7 +13,7 @@
   body::before,body::after{content:"";position:fixed;border-radius:50%;background:rgba(255,250,242,.35);filter:blur(2px);pointer-events:none}
   body::before{width:340px;height:340px;left:-90px;top:-80px}
   body::after{width:260px;height:260px;right:-60px;bottom:-70px}
-  .wrap{width:min(92vw,760px);position:relative;z-index:1}
+  .wrap{width:min(94vw,1040px);position:relative;z-index:1}
   .head{text-align:center;margin-bottom:30px}
   .kicker{font-size:12px;letter-spacing:.3em;color:#fff;font-weight:700;text-transform:uppercase;opacity:.95}
   .head h1{margin:10px 0 8px;font-size:clamp(30px,6vw,46px);letter-spacing:.1em;color:#fff;
@@ -24,12 +24,16 @@
     background:rgba(255,250,243,.92);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.9);
     box-shadow:0 16px 44px rgba(96,62,76,.18);transition:transform .22s,box-shadow .22s}
   .card:hover{transform:translateY(-6px);box-shadow:0 24px 56px rgba(96,62,76,.24)}
-  .cover{height:220px;position:relative;overflow:hidden;
-    background:linear-gradient(155deg,#ffe3c2,#f6b7a4 60%,#c9b4e2);display:flex;align-items:center;justify-content:center}
+  .cover{height:210px;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}
+  .cover.c1{background:linear-gradient(155deg,#ffe3c2,#f6b7a4 60%,#c9b4e2)}
+  .cover.c2{background:linear-gradient(155deg,#fff0c9,#ffd0a0 60%,#f3a9bd)}
+  .cover.c3{background:linear-gradient(155deg,#c9d8f2,#f0a9a2 60%,#d79bc4)}
   .cover::after{content:"";position:absolute;left:0;right:0;bottom:-40px;height:90px;border-radius:50%;
     background:rgba(255,250,242,.55)}
-  .egg{width:150px;height:150px;object-fit:cover;object-position:top center;border-radius:50%;
+  .egg{width:146px;height:146px;object-fit:cover;object-position:top center;border-radius:50%;
     box-shadow:0 10px 28px rgba(120,70,70,.2);position:relative;z-index:1;animation:bob 2.4s ease-in-out infinite}
+  .card:nth-child(2) .egg{animation-delay:.4s}
+  .card:nth-child(3) .egg{animation-delay:.8s}
   .tag{position:absolute;left:16px;top:16px;z-index:2;padding:5px 12px;border-radius:999px;
     background:rgba(255,255,255,.85);font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--coral)}
   .body{padding:20px 22px 22px}
@@ -40,6 +44,7 @@
     box-shadow:0 6px 16px rgba(238,145,92,.35)}
   .foot{text-align:center;margin-top:26px;font-size:12px;color:rgba(255,255,255,.85);letter-spacing:.08em}
   @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+  @media (max-width:600px){.cover{height:170px}.egg{width:118px;height:118px}}
 </style>
 </head>
 <body>
@@ -47,17 +52,39 @@
   <div class="head">
     <div class="kicker">EGGY · MINI GAMES</div>
     <h1>小丑的游戏盒子</h1>
-    <p>选一个世界，跟着蛋仔出发吧</p>
+    <p>选一个世界，跟着蛋仔出发吧 · 三种玩法，同一只蛋仔</p>
   </div>
   <div class="grid">
     <a class="card" href="demo1/index.html">
-      <div class="cover">
-        <span class="tag">DEMO 1 · 3D 跳跃</span>
+      <div class="cover c1">
+        <span class="tag">DEMO 1 · 3D 跳跃闯关</span>
         <img class="egg" src="assets/egg-normal.png" alt="蛋仔">
       </div>
       <div class="body">
         <h2>云上星芽</h2>
-        <p>黄昏云海上的浮岛花园。踩醒沉睡花苞、收集星露、点亮星芽之树。支持 WASD 移动、空格跳跃与二段跳，还有四种蛋仔装扮。</p>
+        <p>20 关由易到难、每关独立风格的浮岛花园。踩醒花苞、收集星露、点亮星芽之树，含弹簧蘑菇、移动平台与四种装扮。</p>
+        <span class="cta">进入游戏 →</span>
+      </div>
+    </a>
+    <a class="card" href="demo2/index.html">
+      <div class="cover c2">
+        <span class="tag">DEMO 2 · 限时接物</span>
+        <img class="egg" src="assets/egg-jump.png" alt="蛋仔">
+      </div>
+      <div class="body">
+        <h2>星露雨</h2>
+        <p>60 秒接住从黄昏云海落下的星露、躲开淘气的乌云弹。连击加倍、难度渐升，挑战你的最高分。</p>
+        <span class="cta">进入游戏 →</span>
+      </div>
+    </a>
+    <a class="card" href="demo3/index.html">
+      <div class="cover c3">
+        <span class="tag">DEMO 3 · 无尽跑酷</span>
+        <img class="egg" src="assets/egg-normal.png" alt="蛋仔">
+      </div>
+      <div class="body">
+        <h2>云海疾走</h2>
+        <p>沿云上三道石路一路向前，左右变道、跳跃跨过拦路石，边跑边收星露，速度越来越快，看能跑多远。</p>
         <span class="cta">进入游戏 →</span>
       </div>
     </a>
