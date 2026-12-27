@@ -21,9 +21,8 @@
     <div class="skin-row" id="title-skins"></div>
     <button class="btn primary big" id="btn-start">开始奔跑</button>
     <div class="controls-hint">
-      <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 切换跑道</span>
-      <span><kbd>空格</kbd> 跳跃</span>
-      <span>手机：左右滑动变道 · 点按跳跃</span>
+      <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 变道 · <kbd>空格</kbd> 跳跃</span>
+      <span>手机：<b>左右滑动</b>变道 · <b>上滑 / 点按</b>跳跃，跳跃中也能转身变道</span>
     </div>
     <a class="back-link" href="../index.html">← 返回游戏盒子</a>
   </div>
@@ -52,9 +51,10 @@
 
 <div id="touch">
   <button class="lane-btn left" id="touch-left">◀</button>
-  <button class="jump-btn" id="touch-jump">跳</button>
   <button class="lane-btn right" id="touch-right">▶</button>
+  <button class="jump-btn" id="touch-jump">跳</button>
 </div>
+<div class="swipe-tip" id="swipe-tip"><span class="arrow">◀</span> 左右滑动变道 · 上滑跳跃 <span class="arrow r">▶</span></div>
 
 <div id="pause" class="overlay">
   <div class="panel">

@@ -167,3 +167,4 @@ kbd{display:inline-block;min-width:20px;padding:1px 5px;margin:0 2px;border-radi
 .time-fill{height:100%;width:100%;border-radius:6px;background:linear-gradient(90deg,#f7b267,#f4845f);transition:width .12s}
 .back-link{display:inline-block;margin-top:16px;font-size:12px;color:var(--ink-soft);text-decoration:none;letter-spacing:.06em}
 .back-link:hover{color:var(--coral)}
+.speed-line{font-size:11px;color:var(--ink-soft);margin-top:4px;letter-spacing:.05em}

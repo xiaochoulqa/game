@@ -1,15 +1,17 @@
-/* 星露雨 · 限时接星露、躲乌云弹（复用同一蛋仔角色） */
+/* 星露雨 · 无限模式：接星露、躲乌云弹，难度渐升，每存活 60 秒 +1 命（复用同一蛋仔角色） */
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
   const S = window.gameSound;
   const clamp = THREE.MathUtils.clamp;
-  const GAME_SEC = 60, ISLAND_R = 5.2, MOVE_R = 4.2, MAX_LIFE = 3;
+  const LIFE_INTERVAL = 60, ISLAND_R = 5.2, MOVE_R = 4.2, MAX_LIFE = 3;
+  // 难度随时间渐增，约 5 分钟趋于高难度上限（保持可玩）
+  function difficulty(t) { return 1 - Math.exp(-t / 170); }
 
   let renderer, scene, camera, eggy, worldRoot, items = [];
   let state = 'title', skinIndex = +(localStorage.getItem('skyEggySkin') || 0);
   let keys = {}, joy = { active: false, x: 0, y: 0 };
-  let perf = 0, last = 0, elapsed = 0, spawnAcc = 0, toastTimer = 0, comboTimer = 0;
+  let perf = 0, last = 0, elapsed = 0, spawnAcc = 0, toastTimer = 0, comboTimer = 0, nextLifeAt = LIFE_INTERVAL;
   let pos = new THREE.Vector3(0, 0, 0), yaw = 0;
   let stats = { score: 0, life: MAX_LIFE, combo: 0, maxCombo: 0, dew: 0 };
   let best = +(localStorage.getItem('skyEggyDewBest') || 0);
@@ -163,8 +165,8 @@
   }
 
   function spawnItem() {
-    const p = clamp(elapsed / GAME_SEC, 0, 1);
-    const bombChance = 0.16 + p * 0.22;
+    const p = difficulty(elapsed);
+    const bombChance = 0.16 + p * 0.28;
     const isBomb = Math.random() < bombChance;
     const a = Math.random() * Math.PI * 2;
     const rr = Math.sqrt(Math.random()) * (ISLAND_R - 0.7);
@@ -174,7 +176,7 @@
     halo.scale.setScalar(isBomb ? 1.25 : 1.05);
     g.add(core, halo);
     g.position.set(Math.cos(a) * rr, 13.5, Math.sin(a) * rr);
-    g.userData = { isBomb, vy: 3.8 + p * 3.6 + Math.random() * 1.2, spin: (Math.random() - 0.5) * 4, phase: Math.random() * 6.28 };
+    g.userData = { isBomb, vy: 3.8 + p * 4.4 + Math.random() * 1.2, spin: (Math.random() - 0.5) * 4, phase: Math.random() * 6.28 };
     scene.add(g); items.push(g);
   }
 
@@ -205,14 +207,16 @@
   function updateHUD() {
     $('stat-score').textContent = stats.score;
     $('stat-life').textContent = stats.life;
-    $('timer').textContent = Math.ceil(Math.max(0, GAME_SEC - elapsed));
-    $('time-fill').style.width = (100 * (1 - elapsed / GAME_SEC)).toFixed(1) + '%';
+    $('timer').textContent = Math.floor(elapsed) + 's';
+    const cycle = elapsed - (nextLifeAt - LIFE_INTERVAL);
+    $('time-fill').style.width = (100 * clamp(cycle / LIFE_INTERVAL, 0, 1)).toFixed(1) + '%';
+    $('life-tip').textContent = '距下次 +1 命 ' + Math.max(0, Math.ceil(nextLifeAt - elapsed)) + 's';
   }
   function startGame() {
     S.unlock(); S.click();
     clearItems();
     stats = { score: 0, life: MAX_LIFE, combo: 0, maxCombo: 0, dew: 0 };
-    elapsed = 0; spawnAcc = 0; comboTimer = 0;
+    elapsed = 0; spawnAcc = 0; comboTimer = 0; nextLifeAt = LIFE_INTERVAL;
     pos.set(0, 0, 0); yaw = 0;
     eggy.setWaveLoop(false); eggy.resetPose();
     eggy.root.position.copy(pos); eggy.root.rotation.y = yaw;
@@ -221,7 +225,7 @@
     $('hud').classList.add('visible');
     if (window.matchMedia('(pointer:coarse)').matches) $('touch').classList.add('visible');
     updateHUD();
-    toast('接住星露，躲开乌云弹！', 2.0);
+    toast('接住星露，躲开乌云弹！每 60 秒 +1 命', 2.2);
   }
   function goHome() {
     S.click(); state = 'title';
@@ -242,7 +246,7 @@
     const newBest = stats.score > best;
     if (newBest) { best = stats.score; localStorage.setItem('skyEggyDewBest', String(best)); }
     const grade = stats.score >= 900 ? 'S' : stats.score >= 600 ? 'A' : stats.score >= 320 ? 'B' : 'C';
-    $('res-kicker').textContent = stats.life <= 0 ? '乌云弹把蛋仔送回了地面' : '星露雨停了';
+    $('res-kicker').textContent = '坚持了 ' + Math.floor(elapsed) + ' 秒 · 乌云弹把蛋仔送回了地面';
     $('res-title').textContent = newBest ? '刷新最高纪录！' : '本轮结算';
     $('grade').textContent = grade;
     $('res-score').textContent = stats.score;
@@ -281,11 +285,19 @@
         while (diff < -Math.PI) diff += Math.PI * 2;
         yaw += diff * Math.min(1, dt * 4);
       }
-      // 生成
+      // 生成：难度随时间渐增（间隔缩短、下落加快、乌云弹增多）
       spawnAcc += dt;
-      const p = clamp(elapsed / GAME_SEC, 0, 1);
-      const interval = 0.72 - p * 0.36;
+      const p = difficulty(elapsed);
+      const interval = 0.72 - p * 0.4;
       while (spawnAcc >= interval) { spawnAcc -= interval; spawnItem(); }
+      // 每存活 60 秒 +1 条命
+      if (elapsed >= nextLifeAt) {
+        const survived = Math.floor(nextLifeAt);
+        nextLifeAt += LIFE_INTERVAL;
+        stats.life++;
+        toast('存活 ' + survived + ' 秒，+1 条命 ♥', 2.0);
+        S.collect(6); eggy.pulseSquash(0.18);
+      }
       // 下落与判定
       for (let i = items.length - 1; i >= 0; i--) {
         const it = items[i];
@@ -318,7 +330,6 @@
       $('combo').textContent = stats.combo >= 3 ? '连击 ×' + stats.combo : '';
       $('combo').classList.toggle('show', stats.combo >= 3);
       updateHUD();
-      if (elapsed >= GAME_SEC) { endGame(); return; }
     } else if (state === 'title' || state === 'result') {
       // 待机轻摇
       yaw += (0 - yaw) * Math.min(1, dt * 3);

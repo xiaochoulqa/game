@@ -10,7 +10,8 @@
   let renderer, scene, camera, eggy, texGlow;
   let state = 'title', skinIndex = +(localStorage.getItem('skyEggySkin') || 0);
   let perf = 0, last = 0, elapsed = 0, dist = 0, speed = 11, spawnAcc = 0, toastTimer = 0;
-  let lane = 1, px = 0, py = 0, vy = 0, grounded = true;
+  let lane = 1, px = 0, py = 0, vy = 0, grounded = true, turnYaw = 0, turnRoll = 0, swipeTipTimer = 0;
+  let isTouch = window.matchMedia('(pointer:coarse)').matches;
   let stats = { score: 0, dew: 0, combo: 0 };
   let best = +(localStorage.getItem('skyEggyDashBest') || 0);
   let tiles = [], objects = [], cloudGroups = [], motes = null;
@@ -207,6 +208,13 @@
 
   function clearObjects() { objects.forEach((o) => scene.remove(o)); objects = []; }
   function show(id, on) { $(id).classList.toggle('visible', !!on); }
+  function showSwipeTip() {
+    const tip = $('swipe-tip');
+    tip.classList.add('visible'); tip.style.opacity = '1';
+    swipeTipTimer = 4.5;
+  }
+  function hideSwipeTip() { $('swipe-tip').classList.remove('visible'); swipeTipTimer = 0; }
+  function syncTouch() { $('touch').classList.toggle('visible', isTouch && state === 'playing'); }
   function toast(msg, dur) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); toastTimer = dur || 1.6; }
   function flash() { const el = $('flash'); el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 90); }
   function buildSkinChips() {
@@ -235,26 +243,26 @@
     S.unlock(); S.click(); clearObjects();
     stats = { score: 0, dew: 0, combo: 0 };
     elapsed = 0; dist = 0; speed = 11; spawnAcc = 0;
-    lane = 1; px = LANES[1]; py = 0; vy = 0; grounded = true;
+    lane = 1; px = LANES[1]; py = 0; vy = 0; grounded = true; turnYaw = 0; turnRoll = 0;
     eggy.setWaveLoop(false); eggy.resetPose();
-    eggy.root.position.set(px, py, 0); eggy.root.rotation.y = Math.PI;
+    eggy.root.position.set(px, py, 0); eggy.root.rotation.set(0, Math.PI, 0);
     state = 'playing';
     show('title', false); show('pause', false); show('result', false);
     $('hud').classList.add('visible');
-    if (window.matchMedia('(pointer:coarse)').matches) $('touch').classList.add('visible');
-    updateHUD(); toast('左右变道，空格跳跃！', 2.0);
+    if (isTouch) { $('touch').classList.add('visible'); showSwipeTip(); }
+    updateHUD(); toast('左右滑动变道，上滑跳跃，空中也能转身！', 2.2);
   }
   function goHome() {
-    S.click(); state = 'title'; clearObjects();
+    S.click(); state = 'title'; clearObjects(); hideSwipeTip();
     show('pause', false); show('result', false); show('title', true);
-    $('hud').classList.remove('visible'); $('touch').classList.remove('visible');
-    py = 0; vy = 0; grounded = true; lane = 1; px = LANES[1];
-    eggy.root.position.set(px, 0, 0); eggy.root.rotation.y = 0;
+    $('hud').classList.remove('visible'); syncTouch();
+    py = 0; vy = 0; grounded = true; lane = 1; px = LANES[1]; turnYaw = 0; turnRoll = 0;
+    eggy.root.position.set(px, 0, 0); eggy.root.rotation.set(0, 0, 0);
     eggy.setWaveLoop(true); eggy.playWave();
   }
   function togglePause() {
-    if (state === 'playing') { state = 'paused'; show('pause', true); $('touch').classList.remove('visible'); }
-    else if (state === 'paused') { state = 'playing'; show('pause', false); if (window.matchMedia('(pointer:coarse)').matches) $('touch').classList.add('visible'); }
+    if (state === 'playing') { state = 'paused'; show('pause', true); syncTouch(); }
+    else if (state === 'paused') { state = 'playing'; show('pause', false); syncTouch(); }
   }
   function moveLane(dir) {
     if (state !== 'playing') return;
@@ -267,7 +275,7 @@
     eggy.triggerJump(); eggy.pulseSquash(0.22); S.jump();
   }
   function endGame() {
-    state = 'result'; clearObjects();
+    state = 'result'; clearObjects(); hideSwipeTip();
     $('hud').classList.remove('visible'); $('touch').classList.remove('visible');
     const score = stats.score + Math.floor(dist * 0.6);
     const newBest = score > best;
@@ -282,7 +290,7 @@
     $('res-best').textContent = best;
     show('result', true);
     S.fall();
-    eggy.resetPose(); eggy.root.rotation.y = 0;
+    eggy.resetPose(); eggy.root.rotation.set(0, 0, 0);
   }
 
   function step(dt) {
@@ -336,13 +344,20 @@
       let diff = 0 - eggy.root.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      eggy.root.rotation.y += diff * Math.min(1, dt * 3);
+      eggy.root.rotation.set(0, eggy.root.rotation.y + diff * Math.min(1, dt * 3), 0);
     }
     if (motes) motes.material.uniforms.uTime.value = perf;
     cloudGroups.forEach((c) => { c.position.y = c.userData.baseY + Math.sin(perf * 0.6 + c.userData.phase) * 0.5; });
     if (state === 'playing') {
+      // 变道/跳跃时转身：朝目标跑道偏转，腾空时转身幅度更大
+      const lateral = LANES[lane] - px;
+      const amp = grounded ? 1 : 1.9;
+      const targetYaw = Math.PI - clamp(lateral * 0.34, -0.72, 0.72) * amp;
+      const targetRoll = -clamp(lateral * 0.1, -0.22, 0.22) * (grounded ? 1 : 1.5);
+      turnYaw += (targetYaw - Math.PI) * Math.min(1, dt * 12);
+      turnRoll += (targetRoll - turnRoll) * Math.min(1, dt * 10);
       eggy.root.position.set(px, py, 0);
-      eggy.root.rotation.y = Math.PI; // 背对镜头朝前跑
+      eggy.root.rotation.set(0, Math.PI + turnYaw, turnRoll);
       eggy.update(dt, { speed: 6.5, vy, grounded, finale: false });
     } else {
       eggy.root.position.set(px, 0, 0);
@@ -354,6 +369,13 @@
     const dt = Math.min(0.05, (now - last) / 1000); last = now; perf += dt;
     if (eggy) step(dt);
     if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) $('toast').classList.remove('show'); }
+    if (swipeTipTimer > 0) {
+      swipeTipTimer -= dt;
+      if (swipeTipTimer <= 0) {
+        const tip = $('swipe-tip'); tip.style.opacity = '0';
+        setTimeout(() => { if (swipeTipTimer <= 0) tip.classList.remove('visible'); }, 500);
+      }
+    }
     renderer.render(scene, camera);
     requestAnimationFrame(loop);
   }
