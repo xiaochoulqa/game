@@ -269,7 +269,7 @@
     stats = { score: 0, life: MAX_LIFE, combo: 0, maxCombo: 0, dew: 0 };
     elapsed = 0; spawnAcc = 0; comboTimer = 0; nextLifeAt = LIFE_INTERVAL;
     applySky(0);
-    pos.set(0, 0, 0); yaw = 0;
+    pos.set(0, 0, 0); yaw = Math.PI;
     eggy.setWaveLoop(false); eggy.resetPose();
     eggy.root.position.copy(pos); eggy.root.rotation.y = yaw;
     state = 'playing';
@@ -331,13 +331,8 @@
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         yaw += diff * Math.min(1, dt * 12);
-      } else {
-        // 静止时缓慢转向镜头展示表情
-        let diff = 0 - yaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        yaw += diff * Math.min(1, dt * 4);
       }
+      // 静止时保持当前朝向，不自动转回面对镜头（仅标题/结算面向玩家）
       // 生成：难度随时间渐增（间隔缩短、下落加快、乌云弹增多）
       spawnAcc += dt;
       const p = difficulty(elapsed);
