@@ -19,8 +19,10 @@
   ];
   const SKY_PHASE = 40; // 每套主题驻留约 28s + 平滑过渡 12s
   let state = 'title', skinIndex = +(localStorage.getItem('skyEggySkin') || 0);
-  let perf = 0, last = 0, elapsed = 0, dist = 0, speed = 11, spawnAcc = 0, toastTimer = 0;
+  let perf = 0, last = 0, elapsed = 0, dist = 0, speed = 11, toastTimer = 0;
   let lane = 1, px = 0, py = 0, vy = 0, grounded = true, turnYaw = 0, turnRoll = 0, swipeTipTimer = 0, airT = 0;
+  let spinYaw = 0, spinBase = 0; // 跳跃转圈：累计角度只增不减，落地精确补齐 360°，杜绝回弹
+  let spawnTimer = 0, spawnInterval = 1.15, lastSafeLane = 1, lastRowDouble = false;
   let bgmTipTimer = 0;
   function setBgmTip(state) {
     const el = $('bgm-tip'), txt = $('bgm-tip-text');
@@ -252,28 +254,41 @@
 
   function spawnRow() {
     const d = dist;
-    const gap = clamp(11 - d * 0.006, 5.6, 11);
+    // 按时间间隔生成，保证高速时两行障碍之间仍有 >=0.72s 的反应/变道时间
+    const interval = clamp(1.15 - d * 0.0007, 0.72, 1.15);
+    const p = clamp(d / 1400, 0, 1);
     const pattern = Math.random();
-    if (pattern < 0.22) {
-      // 纯星露行
+    if (pattern < 0.28) {
+      // 纯星露行（喘息行）
       const l = Math.floor(Math.random() * 3);
       for (let j = 0; j < 3; j++) { const o = makeObject('dew', l); o.position.z = -78 - j * 1.6; }
-    } else if (pattern < 0.55) {
-      // 单障碍 + 星露
-      const l = Math.floor(Math.random() * 3);
-      const high = Math.random() < 0.55;
-      makeObject(high ? 'high' : 'low', l);
-      const other = (l + 1 + Math.floor(Math.random() * 2)) % 3;
+      lastRowDouble = false;
+    } else if (pattern < 0.72 - p * 0.08 || lastRowDouble) {
+      // 单障碍 + 星露：任意一侧都留 2 条道，绝不封路
+      const blocked = Math.floor(Math.random() * 3);
+      makeObject(Math.random() < 0.55 ? 'high' : 'low', blocked);
+      const other = (blocked + 1 + Math.floor(Math.random() * 2)) % 3;
       makeObject('dew', other);
+      lastSafeLane = other;
+      lastRowDouble = false;
     } else {
-      // 双障碍，留出一条安全道（或一道低栏可跳）
-      const safe = Math.floor(Math.random() * 3);
+      // 双障碍：安全道必须从上一行安全道「相邻或原地」选，最多一次变道即可通过
+      const cands = [lastSafeLane - 1, lastSafeLane, lastSafeLane + 1].filter((v) => v >= 0 && v <= 2);
+      const safe = cands[Math.floor(Math.random() * cands.length)];
+      let lowUsed = false;
       for (let l = 0; l < 3; l++) {
         if (l === safe) { if (Math.random() < 0.6) makeObject('dew', l); }
-        else makeObject(Math.random() < 0.4 ? 'low' : 'high', l);
+        else {
+          // 至少留一个可跳过的低栏，增加容错
+          const kind = (!lowUsed && Math.random() < 0.42) ? 'low' : 'high';
+          if (kind === 'low') lowUsed = true;
+          makeObject(kind, l);
+        }
       }
+      lastSafeLane = safe;
+      lastRowDouble = true;
     }
-    return gap;
+    return interval;
   }
 
   function clearObjects() { objects.forEach((o) => scene.remove(o)); objects = []; }
@@ -312,9 +327,11 @@
   function startGame() {
     S.unlock(); S.click(); clearObjects();
     stats = { score: 0, dew: 0, combo: 0 };
-    elapsed = 0; dist = 0; speed = 11; spawnAcc = 0;
+    elapsed = 0; dist = 0; speed = 11; spawnTimer = 0; spawnInterval = 1.15;
+    lastSafeLane = 1; lastRowDouble = false;
     applySky(0);
     lane = 1; px = LANES[1]; py = 0; vy = 0; grounded = true; turnYaw = 0; turnRoll = 0; airT = 0;
+    spinYaw = 0; spinBase = 0;
     eggy.setWaveLoop(false); eggy.resetPose();
     eggy.root.position.set(px, py, 0); eggy.root.rotation.set(0, Math.PI, 0);
     state = 'playing';
@@ -328,6 +345,7 @@
     show('pause', false); show('result', false); show('title', true);
     $('hud').classList.remove('visible'); syncTouch();
     py = 0; vy = 0; grounded = true; lane = 1; px = LANES[1]; turnYaw = 0; turnRoll = 0; airT = 0;
+    spinYaw = 0; spinBase = 0;
     eggy.root.position.set(px, 0, 0); eggy.root.rotation.set(0, 0, 0);
     eggy.setWaveLoop(true); eggy.playWave();
   }
@@ -343,6 +361,7 @@
   function jump() {
     if (state !== 'playing' || !grounded) return;
     vy = JUMP_V; grounded = false; airT = 0;
+    spinBase = spinYaw; // 从当前累计角继续往上转，绝不回退
     eggy.triggerJump(); eggy.pulseSquash(0.22); S.jump();
   }
   function endGame() {
@@ -361,6 +380,7 @@
     $('res-best').textContent = best;
     show('result', true);
     S.fall();
+    spinYaw = 0; spinBase = 0;
     eggy.resetPose(); eggy.root.rotation.set(0, 0, 0);
   }
 
@@ -377,7 +397,13 @@
       if (!grounded) {
         airT += dt;
         vy -= GRAVITY * dt; py += vy * dt;
-        if (py <= 0) { py = 0; vy = 0; grounded = true; airT = 0; eggy.pulseSquash(-0.18); S.land(); }
+        if (py <= 0) {
+          py = 0; vy = 0; grounded = true; airT = 0;
+          // 落地时精确补齐整圈 360°（无论离散积分早/晚落地），累计角只增不减、永不回弹
+          spinYaw = spinBase + Math.PI * 2;
+          spinBase = spinYaw;
+          eggy.pulseSquash(-0.18); S.land();
+        }
       }
       // 石道滚动
       const dz = speed * dt;
@@ -385,9 +411,9 @@
         t.position.z += dz;
         if (t.position.z > 12) t.position.z -= tiles._span;
       });
-      // 生成
-      spawnAcc += dz;
-      if (spawnAcc >= 11) { spawnAcc -= spawnRow(); }
+      // 生成：按时间间隔，保证高速时也有足够反应距离
+      spawnTimer += dt;
+      if (spawnTimer >= spawnInterval) { spawnTimer -= spawnInterval; spawnInterval = spawnRow(); }
       // 物件移动与碰撞
       for (let i = objects.length - 1; i >= 0; i--) {
         const o = objects[i];
@@ -423,20 +449,22 @@
     if (starU) starU.uTime.value = perf;
     cloudGroups.forEach((c) => { c.position.y = c.userData.baseY + Math.sin(perf * 0.6 + c.userData.phase) * 0.5; });
     if (state === 'playing') {
-      // 变道轻微侧倾；跳跃时沿同一方向转满一整圈 360°：
-      // 起跳背对玩家(π) → 半程 180° 正脸看玩家(2π) → 落地转满一圈回到同向(3π ≡ π)
+      // 变道轻微侧倾；空中完全隔离偏航/侧倾，保证 360° 转圈干净、不与欧拉角耦合
       const lateral = LANES[lane] - px;
-      const amp = grounded ? 1 : 0;
-      const targetYaw = Math.PI - clamp(lateral * 0.34, -0.72, 0.72) * amp;
-      const targetRoll = -clamp(lateral * 0.1, -0.22, 0.22) * (grounded ? 1 : 1.3);
+      const turnAmp = grounded ? 1 : 0;
+      const targetYaw = Math.PI - clamp(lateral * 0.34, -0.72, 0.72) * turnAmp;
+      const targetRoll = -clamp(lateral * 0.1, -0.22, 0.22) * turnAmp;
       turnYaw += (targetYaw - Math.PI) * Math.min(1, dt * 12);
       turnRoll += (targetRoll - turnRoll) * Math.min(1, dt * 10);
-      const u = clamp(airT / JUMP_DUR, 0, 1);
-      // 单调转满 360°：起跳/落地利落，正脸对玩家(u=0.5)附近稍放慢以便看清表情
-      const ease = u + 0.45 * Math.sin(Math.PI * 2 * u) / (Math.PI * 2);
-      const spin = grounded ? 0 : Math.PI * 2 * ease;
+      // 跳跃转圈：从 spinBase 单调转到 spinBase + 360°，落地精确归一，永不回弹
+      // 起跳背对玩家(π) → 半程 180° 正脸看玩家(2π) → 落地转满一圈回到同向(3π ≡ π)
+      if (!grounded) {
+        const u = clamp(airT / JUMP_DUR, 0, 1);
+        const ease = u + 0.45 * Math.sin(Math.PI * 2 * u) / (Math.PI * 2);
+        spinYaw = spinBase + Math.PI * 2 * ease;
+      }
       eggy.root.position.set(px, py, 0);
-      eggy.root.rotation.set(0, Math.PI + turnYaw + spin, turnRoll);
+      eggy.root.rotation.set(0, Math.PI + turnYaw + spinYaw, turnRoll);
       eggy.update(dt, { speed: 6.5, vy, grounded, finale: false });
     } else {
       eggy.root.position.set(px, 0, 0);
