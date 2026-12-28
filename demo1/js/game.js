@@ -57,7 +57,7 @@
   let finaleTimer = 0;
   let toastTimer = 0;
   let skinIndex = 0;
-  let portalCooldown = 0;
+  let windringCooldown = 0, bounceLock = 0;
 
   // 存档：解锁进度与每关最佳成绩
   const SAVE_KEY = 'skyEggyProgress_v2';
@@ -184,7 +184,7 @@
     player.idleTime = 0;
     player.yaw = Math.PI; // 面朝前进方向（-Z），背对镜头
     player.stun = 0;
-    portalCooldown = 0;
+    windringCooldown = 0; bounceLock = 0;
     world.crumbleControllers.forEach((c) => c.reset());
     world.lanternControllers.forEach((l) => l.reset());
     world.dewObjects.forEach((d) => { d.visible = true; d.userData.collected = false; });
@@ -284,7 +284,7 @@
     player.ground = null;
     player.jumpsLeft = 2;
     player.stun = 0;
-    portalCooldown = 0;
+    windringCooldown = 0; bounceLock = 0;
     world.crumbleControllers.forEach((c) => c.reset());
     S.fall();
     flash();
@@ -318,10 +318,9 @@
 
     if (state === 'playing') {
       stats.time += dt;
-      portalCooldown = Math.max(0, portalCooldown - dt);
       player.stun = Math.max(0, player.stun - dt);
 
-      // 上升气流：在气流柱内持续托起玩家
+      // 上升气流：进入气流柱即自动托起（无需按跳），下一座高平台只能靠气流抵达
       for (const w of world.windControllers) {
         const p = LEVEL.byId[w.g.platformId];
         const cx = (p.currX != null ? p.currX : p.x) + w.g.ox;
@@ -329,9 +328,34 @@
         const py = p.currY != null ? p.currY : p.y;
         const dx = player.pos.x - cx, dz = player.pos.z - cz, dy = player.pos.y - py;
         if (dx * dx + dz * dz < w.g.radius * w.g.radius && dy > -0.25 && dy < w.g.height) {
-          player.vel.y = Math.min(9.5, player.vel.y + w.g.force * dt);
+          player.vel.y = Math.min(9.5, Math.max(6.5, player.vel.y + w.g.force * dt));
           player.grounded = false; player.ground = null;
-          player.jumpsLeft = Math.max(player.jumpsLeft, 1);
+          player.jumpsLeft = 2;
+        }
+      }
+      // 风圈：靠近风环即乘风加速（沿下一座岛方向推进并抬升）
+      windringCooldown = Math.max(0, windringCooldown - dt);
+      if (windringCooldown <= 0) {
+        for (const [, r] of world.windringControllers) {
+          const p = LEVEL.byId[r.g.platformId];
+          const cx = p.currX != null ? p.currX : p.x;
+          const cz = p.currZ != null ? p.currZ : p.z;
+          const py = p.currY != null ? p.currY : p.y;
+          const dx = player.pos.x - cx, dz = player.pos.z - cz, dy = player.pos.y - py;
+          if (dx * dx + dz * dz <= r.g.radius * r.g.radius && dy > -0.35 && dy < 2.6) {
+            player.vel.x = r.g.dirX * r.g.power;
+            player.vel.z = r.g.dirZ * r.g.power;
+            player.vel.y = r.g.lift;
+            player.grounded = false; player.ground = null;
+            player.jumpsLeft = 1;
+            windringCooldown = 2.2;
+            r.pulse();
+            eggy.triggerJump(); eggy.pulseSquash(0.9);
+            world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 0x8ef0ff, 26, { speed: 4.8, life: 0.75, size: 0.55, up: 1.8 });
+            S.spring();
+            toast('风圈 · 乘风加速！', 1.2);
+            break;
+          }
         }
       }
       // 旋转扫杆：碰到横杆沿切向弹开（带短暂硬直，避免连击）
@@ -383,11 +407,16 @@
       const stunMul = player.stun > 0 ? 0.35 : 1;
       const tx = ix * MOVE_SPEED * stunMul, tz = iz * MOVE_SPEED * stunMul;
       const k = Math.min(1, accel * dt / MOVE_SPEED);
-      player.vel.x += (tx - player.vel.x) * k;
-      player.vel.z += (tz - player.vel.z) * k;
-      if (inputMag < 0.05) {
-        const damp = Math.exp(-(player.grounded ? 12 : 3.5) * dt);
-        player.vel.x *= damp; player.vel.z *= damp;
+      if (bounceLock > 0) {
+        // 弹板飞行期间不覆盖水平初速度，保证精准落回前两个平台
+        bounceLock = Math.max(0, bounceLock - dt);
+      } else {
+        player.vel.x += (tx - player.vel.x) * k;
+        player.vel.z += (tz - player.vel.z) * k;
+        if (inputMag < 0.05) {
+          const damp = Math.exp(-(player.grounded ? 12 : 3.5) * dt);
+          player.vel.x *= damp; player.vel.z *= damp;
+        }
       }
 
       if (player.grounded) player.coyote = 0.14;
@@ -448,7 +477,7 @@
         const crumble = world.crumbleControllers.get(landed.id);
         if (crumble) crumble.trigger();
         const boost = LEVEL.gadgets.find((g) => g.type === 'boost' && g.platformId === landed.id);
-        const portal = LEVEL.gadgets.find((g) => g.type === 'portal' && g.platformId === landed.id);
+        const bouncer = LEVEL.gadgets.find((g) => g.type === 'bouncer' && g.platformId === landed.id);
         if (boost) {
           player.vel.x = boost.dirX * boost.power;
           player.vel.z = boost.dirZ * boost.power;
@@ -461,17 +490,25 @@
           world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.2, 0)), 0x8ef0d0, 24, { speed: 4.5, life: 0.7, size: 0.55, up: 1.6 });
           S.spring();
           toast('加速带 · 咻！', 1.1);
-        } else if (portal && portalCooldown <= 0) {
-          const dest = LEVEL.byId[portal.toId];
-          world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xc9a4ff, 26, { speed: 3.5, life: 0.8, size: 0.6, up: 1.5 });
-          player.pos.set(dest.currX != null ? dest.currX : dest.x, (dest.currY != null ? dest.currY : dest.y) + 0.25, dest.currZ != null ? dest.currZ : dest.z);
-          player.vel.set(0, 0, 0);
+        } else if (bouncer) {
+          // 弹板：沿抛物线把玩家弹回主线前两个平台
+          const dest = LEVEL.byId[bouncer.backId];
+          const tx = dest.currX != null ? dest.currX : dest.x;
+          const ty = dest.currY != null ? dest.currY : dest.y;
+          const tz = dest.currZ != null ? dest.currZ : dest.z;
+          const T = 1.05;
+          player.vel.x = (tx - player.pos.x) / T;
+          player.vel.z = (tz - player.pos.z) / T;
+          player.vel.y = (ty - player.pos.y + 0.5 * GRAVITY * T * T) / T;
           player.grounded = false; player.ground = null;
           player.jumpsLeft = 2;
-          portalCooldown = 2.6;
-          world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0x9be4ff, 26, { speed: 3.5, life: 0.8, size: 0.6, up: 1.5 });
-          S.checkpoint();
-          toast('传送门 · 已跃迁 ✦', 1.4);
+          bounceLock = T;
+          const bc = world.bouncerControllers.get(landed.id);
+          if (bc) bc.pulse();
+          eggy.triggerJump(); eggy.pulseSquash(1.1);
+          world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.3, 0)), 0xffa86b, 28, { speed: 5, life: 0.8, size: 0.6, up: 2.4 });
+          S.spring();
+          toast('弹板 · 弹回前两个平台！', 1.5);
         } else if (landed.kind === 'spring') {
           player.vel.y = SPRING_V;
           player.grounded = false; player.ground = null;

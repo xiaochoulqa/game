@@ -430,7 +430,8 @@
     const boostControllers = new Map();
     const windControllers = [];
     const spinnerControllers = [];
-    const portalControllers = new Map();
+    const windringControllers = new Map();
+    const bouncerControllers = new Map();
     let greatTree = null;
 
     LEVEL.platforms.forEach((p, idx) => {
@@ -569,17 +570,17 @@
         crumbleControllers.set(g.platformId, ctrl);
       } else if (g.type === 'boost') {
         const grp = new THREE.Group();
-        const plate = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 1.75),
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.07, 2.35),
           new THREE.MeshStandardMaterial({ color: 0x4ec9b0, emissive: 0x1e8c78, emissiveIntensity: 0.55, roughness: 0.4 }));
         plate.position.y = 0.06;
         grp.add(plate);
         const arrows = [];
         for (let k = 0; k < 3; k++) {
-          const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.42, 3),
+          const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.55, 3),
             new THREE.MeshBasicMaterial({ color: 0xfff6d0 }));
           arrow.rotation.x = -Math.PI / 2;
           arrow.scale.set(1, 1, 0.18);
-          arrow.position.set(0, 0.11, -0.5 + k * 0.5);
+          arrow.position.set(0, 0.12, -0.72 + k * 0.72);
           grp.add(arrow); arrows.push(arrow);
         }
         grp.rotation.y = Math.atan2(-g.dirX, -g.dirZ);
@@ -634,24 +635,66 @@
         });
         island.add(grp);
         spinnerControllers.push({ g, angle: g.phase, update(t) { this.angle = t * g.speed + g.phase; grp.rotation.y = this.angle; } });
-      } else if (g.type === 'portal') {
+      } else if (g.type === 'windring') {
+        // 风圈：立起的青蓝色风环，穿过即乘风加速
         const grp = new THREE.Group();
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.11, 10, 28),
-          new THREE.MeshStandardMaterial({ color: 0xc9a4ff, emissive: 0x7b4fd8, emissiveIntensity: 0.75, roughness: 0.3 }));
-        ring.position.y = 1.05;
-        const disc = new THREE.Mesh(new THREE.CircleGeometry(0.78, 24),
-          new THREE.MeshBasicMaterial({ color: 0x9be4ff, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
-        disc.position.y = 1.05;
-        grp.add(ring, disc);
-        island.add(grp);
-        portalControllers.set(g.platformId, { g, update(t) { ring.rotation.z = t * 0.9; disc.material.opacity = 0.28 + Math.sin(t * 3) * 0.1; } });
-        const dest = islandObjects.get(g.toId);
-        if (dest) {
-          const halo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 8, 24),
-            new THREE.MeshBasicMaterial({ color: 0x9be4ff, transparent: true, opacity: 0.55 }));
-          halo.rotation.x = Math.PI / 2; halo.position.y = 0.09;
-          dest.add(halo);
+        grp.position.y = 1.3;
+        grp.rotation.y = Math.atan2(g.dirX, g.dirZ);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.12, 10, 32),
+          new THREE.MeshStandardMaterial({ color: 0x7be8ff, emissive: 0x2fa8d8, emissiveIntensity: 0.85, roughness: 0.25 }));
+        const inner = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.045, 8, 28),
+          new THREE.MeshBasicMaterial({ color: 0xe6fbff, transparent: true, opacity: 0.8 }));
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(0.98, 28),
+          new THREE.MeshBasicMaterial({ color: 0xb8f2ff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
+        grp.add(ring, inner, disc);
+        const vanes = new THREE.Group();
+        for (let k = 0; k < 4; k++) {
+          const vane = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.03),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65 }));
+          vane.rotation.z = k * Math.PI / 2;
+          vane.position.set(Math.cos(k * Math.PI / 2) * 0.35, Math.sin(k * Math.PI / 2) * 0.35, 0);
+          vanes.add(vane);
         }
+        grp.add(vanes);
+        island.add(grp);
+        let flash = 0;
+        windringControllers.set(g.platformId, {
+          g,
+          pulse() { flash = 0.6; },
+          update(dt, t) {
+            flash = Math.max(0, flash - dt);
+            ring.material.emissiveIntensity = 0.85 + flash * 2 + Math.sin(t * 4 + g.phase) * 0.18;
+            vanes.rotation.z = t * 2.8 + g.phase;
+            disc.material.opacity = 0.2 + flash * 0.25 + Math.sin(t * 3) * 0.06;
+          },
+        });
+      } else if (g.type === 'bouncer') {
+        // 弹板：踩上后把玩家弹回主线前两个平台
+        const grp = new THREE.Group();
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.9, 0.18, 24),
+          new THREE.MeshStandardMaterial({ color: 0xe8725a, roughness: 0.5 }));
+        base.position.y = 0.09;
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.82, 0.16, 24),
+          new THREE.MeshStandardMaterial({ color: 0xffb15c, emissive: 0xd8642c, emissiveIntensity: 0.4, roughness: 0.35 }));
+        pad.position.y = 0.26;
+        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.42, 3),
+          new THREE.MeshBasicMaterial({ color: 0xfff7dd }));
+        arrow.position.y = 0.55;
+        arrow.scale.set(1, 1, 0.28);
+        grp.add(base, pad, arrow);
+        island.add(grp);
+        let squash = 0;
+        bouncerControllers.set(g.platformId, {
+          g,
+          pulse() { squash = 1; },
+          update(dt, t) {
+            squash = Math.max(0, squash - dt * 3.2);
+            const s = 1 + Math.sin(squash * Math.PI) * 0.24;
+            pad.scale.set(s, 1 / s, s);
+            arrow.position.y = 0.55 + Math.sin(t * 5) * 0.07;
+            pad.material.emissiveIntensity = 0.4 + squash * 1.2;
+          },
+        });
       }
     });
 
@@ -759,7 +802,8 @@
       boostControllers.forEach((c) => c.update(dt, t));
       windControllers.forEach((c) => c.update(t));
       spinnerControllers.forEach((c) => c.update(t));
-      portalControllers.forEach((c) => c.update(t));
+      windringControllers.forEach((c) => c.update(dt, t));
+      bouncerControllers.forEach((c) => c.update(dt, t));
       if (greatTree) greatTree.update(dt, t);
       dewObjects.forEach((d) => {
         if (d.userData.collected) return;
@@ -787,7 +831,8 @@
     return {
       particles, texGlow, islandObjects, budControllers, mushroomControllers,
       lanternControllers, dewObjects,
-      crumbleControllers, boostControllers, windControllers, spinnerControllers, portalControllers,
+      crumbleControllers, boostControllers, windControllers, spinnerControllers,
+      windringControllers, bouncerControllers,
       setGreatTreeIgnite: () => greatTree && greatTree.ignite(),
       update, dispose,
     };

@@ -21,7 +21,7 @@
   let state = 'title', skinIndex = +(localStorage.getItem('skyEggySkin') || 0);
   let perf = 0, last = 0, elapsed = 0, dist = 0, speed = 11, toastTimer = 0;
   let lane = 1, px = 0, py = 0, vy = 0, grounded = true, turnYaw = 0, turnRoll = 0, swipeTipTimer = 0, airT = 0;
-  let spinYaw = 0, spinBase = 0; // 跳跃转圈：累计角度只增不减，落地精确补齐 360°，杜绝回弹
+  let spinYaw = 0; // 当前跳跃已转角度 [0, 2π]，落地归零与转满 360° 完全等价
   let spawnTimer = 0, spawnInterval = 1.15, lastSafeLane = 1, lastRowDouble = false;
   let bgmTipTimer = 0;
   function setBgmTip(state) {
@@ -331,7 +331,7 @@
     lastSafeLane = 1; lastRowDouble = false;
     applySky(0);
     lane = 1; px = LANES[1]; py = 0; vy = 0; grounded = true; turnYaw = 0; turnRoll = 0; airT = 0;
-    spinYaw = 0; spinBase = 0;
+    spinYaw = 0;
     eggy.setWaveLoop(false); eggy.resetPose();
     eggy.root.position.set(px, py, 0); eggy.root.rotation.set(0, Math.PI, 0);
     state = 'playing';
@@ -345,7 +345,7 @@
     show('pause', false); show('result', false); show('title', true);
     $('hud').classList.remove('visible'); syncTouch();
     py = 0; vy = 0; grounded = true; lane = 1; px = LANES[1]; turnYaw = 0; turnRoll = 0; airT = 0;
-    spinYaw = 0; spinBase = 0;
+    spinYaw = 0;
     eggy.root.position.set(px, 0, 0); eggy.root.rotation.set(0, 0, 0);
     eggy.setWaveLoop(true); eggy.playWave();
   }
@@ -361,7 +361,7 @@
   function jump() {
     if (state !== 'playing' || !grounded) return;
     vy = JUMP_V; grounded = false; airT = 0;
-    spinBase = spinYaw; // 从当前累计角继续往上转，绝不回退
+    spinYaw = 0; // 每次起跳从 0 单调转到 2π
     eggy.triggerJump(); eggy.pulseSquash(0.22); S.jump();
   }
   function endGame() {
@@ -380,7 +380,7 @@
     $('res-best').textContent = best;
     show('result', true);
     S.fall();
-    spinYaw = 0; spinBase = 0;
+    spinYaw = 0;
     eggy.resetPose(); eggy.root.rotation.set(0, 0, 0);
   }
 
@@ -399,9 +399,8 @@
         vy -= GRAVITY * dt; py += vy * dt;
         if (py <= 0) {
           py = 0; vy = 0; grounded = true; airT = 0;
-          // 落地时精确补齐整圈 360°（无论离散积分早/晚落地），累计角只增不减、永不回弹
-          spinYaw = spinBase + Math.PI * 2;
-          spinBase = spinYaw;
+          // 落地归零与转满 360° 朝向完全一致，避免大角度累积与任何回弹
+          spinYaw = 0;
           eggy.pulseSquash(-0.18); S.land();
         }
       }
@@ -449,19 +448,24 @@
     if (starU) starU.uTime.value = perf;
     cloudGroups.forEach((c) => { c.position.y = c.userData.baseY + Math.sin(perf * 0.6 + c.userData.phase) * 0.5; });
     if (state === 'playing') {
-      // 变道轻微侧倾；空中完全隔离偏航/侧倾，保证 360° 转圈干净、不与欧拉角耦合
+      // 变道轻微侧倾仅作用地面；空中直接清零偏航与侧倾，彻底隔离欧拉角耦合与歪斜抽搐
       const lateral = LANES[lane] - px;
-      const turnAmp = grounded ? 1 : 0;
-      const targetYaw = Math.PI - clamp(lateral * 0.34, -0.72, 0.72) * turnAmp;
-      const targetRoll = -clamp(lateral * 0.1, -0.22, 0.22) * turnAmp;
-      turnYaw += (targetYaw - Math.PI) * Math.min(1, dt * 12);
-      turnRoll += (targetRoll - turnRoll) * Math.min(1, dt * 10);
-      // 跳跃转圈：从 spinBase 单调转到 spinBase + 360°，落地精确归一，永不回弹
-      // 起跳背对玩家(π) → 半程 180° 正脸看玩家(2π) → 落地转满一圈回到同向(3π ≡ π)
+      if (grounded) {
+        const targetYaw = -clamp(lateral * 0.34, -0.72, 0.72);
+        const targetRoll = -clamp(lateral * 0.1, -0.22, 0.22);
+        turnYaw += (targetYaw - turnYaw) * Math.min(1, dt * 12);
+        turnRoll += (targetRoll - turnRoll) * Math.min(1, dt * 10);
+      } else {
+        turnYaw = 0; turnRoll = 0;
+      }
+      // 跳跃转圈：预测剩余空中帧数，令最后一帧空中帧进度精确为 1（360°）；
+      // 随后 spinYaw 归零与 π + 2π 完全等价，零跳变、无回退、无帧率依赖
       if (!grounded) {
-        const u = clamp(airT / JUMP_DUR, 0, 1);
-        const ease = u + 0.45 * Math.sin(Math.PI * 2 * u) / (Math.PI * 2);
-        spinYaw = spinBase + Math.PI * 2 * ease;
+        let y = py, v = vy, k = 0;
+        while (y > 0 && k < 200) { v -= GRAVITY * dt; y += v * dt; k++; }
+        const u = clamp(airT / Math.max(0.001, airT + (k - 1) * dt), 0, 1);
+        const ease = clamp(u + 0.45 * Math.sin(Math.PI * 2 * u) / (Math.PI * 2), 0, 1);
+        spinYaw = Math.max(spinYaw, Math.PI * 2 * ease); // 帧率抖动时也只增不减
       }
       eggy.root.position.set(px, py, 0);
       eggy.root.rotation.set(0, Math.PI + turnYaw + spinYaw, turnRoll);

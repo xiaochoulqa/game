@@ -8,7 +8,7 @@
   // 难度随时间渐增，约 5 分钟趋于高难度上限（保持可玩）
   function difficulty(t) { return 1 - Math.exp(-t / 170); }
 
-  let renderer, scene, camera, eggy, worldRoot, items = [];
+  let renderer, scene, camera, eggy, worldRoot, items = [], blasts = [];
   let skyU = null, hemi = null, sun = null, starU = null;
   // 天空主题随存活时间轮转：默认蜜桃黄昏，之后渐变到暮色/星夜/黎明再循环
   const SKY_THEMES = [
@@ -22,10 +22,11 @@
   let state = 'title', skinIndex = +(localStorage.getItem('skyEggySkin') || 0);
   let keys = {}, joy = { active: false, x: 0, y: 0 };
   let perf = 0, last = 0, elapsed = 0, spawnAcc = 0, toastTimer = 0, comboTimer = 0, nextLifeAt = LIFE_INTERVAL;
+  let invuln = 0, blastAlerted = false;
   let pos = new THREE.Vector3(0, 0, 0), yaw = 0;
   let stats = { score: 0, life: MAX_LIFE, combo: 0, maxCombo: 0, dew: 0 };
   let best = +(localStorage.getItem('skyEggyDewBest') || 0);
-  let dewGeo, dewMat, dewHaloMat, bombGeo, bombMat, bombHaloMat, texGlow;
+  let dewGeo, dewMat, dewHaloMat, bombGeo, bombMat, bombHaloMat, blastGeo, blastMat, blastHaloMat, texGlow;
 
   function radialTexture() {
     const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -82,6 +83,9 @@
     bombGeo = new THREE.DodecahedronGeometry(0.3, 0);
     bombMat = new THREE.MeshStandardMaterial({ color: 0x5a4a76, roughness: 0.55, metalness: 0.1, emissive: 0x8b3b6b, emissiveIntensity: 0.35 });
     bombHaloMat = new THREE.SpriteMaterial({ map: texGlow, color: 0xc4639c, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false });
+    blastGeo = new THREE.IcosahedronGeometry(0.46, 0);
+    blastMat = new THREE.MeshStandardMaterial({ color: 0xff5a4a, roughness: 0.35, metalness: 0.15, emissive: 0xd92b1e, emissiveIntensity: 0.85 });
+    blastHaloMat = new THREE.SpriteMaterial({ map: texGlow, color: 0xff5a48, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false });
 
     window.createEggy(renderer).then((e) => {
       eggy = e;
@@ -217,23 +221,37 @@
 
   function spawnItem() {
     const p = difficulty(elapsed);
-    const bombChance = 0.16 + p * 0.28;
-    const isBomb = Math.random() < bombChance;
+    const bombChance = 0.24 + p * 0.30;
+    const isBlast = elapsed >= 120 && Math.random() < 0.14;
+    const isBomb = !isBlast && Math.random() < bombChance;
     const a = Math.random() * Math.PI * 2;
     const rr = Math.sqrt(Math.random()) * (ISLAND_R - 0.7);
     const g = new THREE.Group();
-    const core = new THREE.Mesh(isBomb ? bombGeo : dewGeo, isBomb ? bombMat : dewMat);
-    const halo = new THREE.Sprite(isBomb ? bombHaloMat : dewHaloMat);
-    halo.scale.setScalar(isBomb ? 1.25 : 1.05);
+    const core = new THREE.Mesh(isBlast ? blastGeo : isBomb ? bombGeo : dewGeo,
+      isBlast ? blastMat : isBomb ? bombMat : dewMat);
+    const halo = new THREE.Sprite(isBlast ? blastHaloMat : isBomb ? bombHaloMat : dewHaloMat);
+    halo.scale.setScalar(isBlast ? 1.75 : isBomb ? 1.25 : 1.05);
     g.add(core, halo);
     g.position.set(Math.cos(a) * rr, 13.5, Math.sin(a) * rr);
-    g.userData = { isBomb, vy: 3.8 + p * 4.4 + Math.random() * 1.2, spin: (Math.random() - 0.5) * 4, phase: Math.random() * 6.28 };
+    g.userData = { isBomb, isBlast, blastRadius: 2.2,
+      vy: 3.8 + p * 4.4 + Math.random() * 1.2, spin: (Math.random() - 0.5) * 4, phase: Math.random() * 6.28 };
     scene.add(g); items.push(g);
+  }
+
+  function spawnBlast(x, z) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.55, 32),
+      new THREE.MeshBasicMaterial({ color: 0xff6a4a, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.12, z);
+    scene.add(ring);
+    blasts.push({ mesh: ring, t: 0 });
   }
 
   function clearItems() {
     items.forEach((it) => scene.remove(it));
     items = [];
+    blasts.forEach((b) => { scene.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); });
+    blasts = [];
   }
 
   function show(id, on) { $(id).classList.toggle('visible', !!on); }
@@ -268,6 +286,7 @@
     clearItems();
     stats = { score: 0, life: MAX_LIFE, combo: 0, maxCombo: 0, dew: 0 };
     elapsed = 0; spawnAcc = 0; comboTimer = 0; nextLifeAt = LIFE_INTERVAL;
+    invuln = 0; blastAlerted = false;
     applySky(0);
     pos.set(0, 0, 0); yaw = Math.PI;
     eggy.setWaveLoop(false); eggy.resetPose();
@@ -333,10 +352,22 @@
         yaw += diff * Math.min(1, dt * 12);
       }
       // 静止时保持当前朝向，不自动转回面对镜头（仅标题/结算面向玩家）
+      invuln = Math.max(0, invuln - dt);
+      if (elapsed >= 120 && !blastAlerted) {
+        blastAlerted = true;
+        toast('⚠️ 120 秒：范围炸弹出现！', 2.4);
+      }
+      // 爆炸冲击波扩散
+      for (let i = blasts.length - 1; i >= 0; i--) {
+        const b = blasts[i]; b.t += dt;
+        b.mesh.scale.setScalar(1 + b.t * 9);
+        b.mesh.material.opacity = Math.max(0, 0.85 - b.t * 1.8);
+        if (b.t >= 0.5) { scene.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); blasts.splice(i, 1); }
+      }
       // 生成：难度随时间渐增（间隔缩短、下落加快、乌云弹增多）
       spawnAcc += dt;
       const p = difficulty(elapsed);
-      const interval = 0.72 - p * 0.4;
+      const interval = 0.55 - p * 0.28;
       while (spawnAcc >= interval) { spawnAcc -= interval; spawnItem(); }
       // 每存活 60 秒 +1 条命
       if (elapsed >= nextLifeAt) {
@@ -353,9 +384,23 @@
         it.rotation.y += it.userData.spin * dt;
         it.rotation.x += it.userData.spin * 0.5 * dt;
         const d = Math.hypot(it.position.x - pos.x, it.position.z - pos.z);
-        if (it.position.y <= 1.15 && it.position.y >= -0.6 && d < 1.15) {
+        if (it.userData.isBlast) {
+          if (it.position.y <= 1.15) {
+            spawnBlast(it.position.x, it.position.z);
+            if (d < it.userData.blastRadius && invuln <= 0) {
+              stats.life--; stats.combo = 0; comboTimer = 0; invuln = 1.1;
+              eggy.pulseSquash(-0.35); flash(); S.fall();
+              toast('范围炸弹！快躲开红圈', 1.3);
+              if (stats.life <= 0) { scene.remove(it); items.splice(i, 1); endGame(); return; }
+            }
+            scene.remove(it); items.splice(i, 1);
+            updateHUD();
+            continue;
+          }
+        } else if (it.position.y <= 1.15 && it.position.y >= -0.6 && d < 1.15) {
           if (it.userData.isBomb) {
-            stats.life--; stats.combo = 0; comboTimer = 0;
+            if (invuln > 0) { scene.remove(it); items.splice(i, 1); continue; }
+            stats.life--; stats.combo = 0; comboTimer = 0; invuln = 0.8;
             eggy.pulseSquash(-0.22); flash(); S.fall();
             toast('哎呀，躲开乌云弹！', 1.2);
             if (stats.life <= 0) { endGame(); return; }
