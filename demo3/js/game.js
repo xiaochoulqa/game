@@ -302,11 +302,6 @@
   function syncTouch() { $('touch').classList.toggle('visible', isTouch && state === 'playing'); }
   function toast(msg, dur) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); toastTimer = dur || 1.6; }
   function flash() { const el = $('flash'); el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 90); }
-  const JUMP_ICONS = ['eggy_jump_yellow.png', 'eggy_jump_blue.png', 'eggy_jump_black.png', 'eggy_jump_pink.png'];
-  function syncJumpIcon() {
-    const btn = $('touch-jump');
-    if (btn) btn.style.backgroundImage = 'url(../assets/' + JUMP_ICONS[skinIndex] + ')';
-  }
   function buildSkinChips() {
     ['title-skins', 'pause-skins'].forEach((id) => {
       const box = $(id); box.innerHTML = '';
@@ -316,14 +311,12 @@
         el.dataset.skin = i; el.title = v.name;
         el.onclick = () => {
           S.unlock(); S.click(); skinIndex = i; eggy.setVariant(i);
-          syncJumpIcon();
           localStorage.setItem('skyEggySkin', String(i));
           document.querySelectorAll('.skin-chip').forEach((c) => c.classList.toggle('active', +c.dataset.skin === i));
         };
         box.appendChild(el);
       });
     });
-    syncJumpIcon();
   }
   function updateHUD() {
     $('stat-score').textContent = stats.score;
@@ -345,7 +338,7 @@
     show('title', false); show('pause', false); show('result', false);
     $('hud').classList.add('visible');
     if (isTouch) { $('touch').classList.add('visible'); showSwipeTip(); }
-    updateHUD(); toast('左右滑动变道，上滑跳跃，跳起来会转一圈朝你眨眼！', 2.2);
+    updateHUD(); toast('摇杆左右变道 · 上推跳跃，空中转一圈朝你眨眼', 2.2);
   }
   function goHome() {
     S.click(); state = 'title'; clearObjects(); hideSwipeTip(); applySky(0);
@@ -506,9 +499,41 @@
     $('btn-pause').onclick = togglePause;
     $('btn-home').onclick = goHome;
     $('btn-home-result').onclick = goHome;
-    $('touch-left').onclick = () => moveLane(-1);
-    $('touch-right').onclick = () => moveLane(1);
     $('touch-jump').onclick = jump;
+    // 触控摇杆（与 demo1 同款）：左右拨动变道、上推跳跃，一次拨动只触发一次动作
+    const joy = $('joystick'), knob = $('knob');
+    let joyId = null, joyBase = { x: 0, y: 0 }, joyFired = null;
+    joy.addEventListener('pointerdown', (e) => {
+      joyId = e.pointerId;
+      try { joy.setPointerCapture(e.pointerId); } catch (_) {}
+      const r = joy.getBoundingClientRect();
+      joyBase = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      joyFired = null;
+      moveJoy(e);
+    });
+    joy.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) moveJoy(e); });
+    function moveJoy(e) {
+      const dx = e.clientX - joyBase.x, dy = e.clientY - joyBase.y;
+      const dist = Math.hypot(dx, dy), max = 42;
+      const k = dist > max ? max / dist : 1;
+      const nx = dx * k, ny = dy * k;
+      knob.style.transform = `translate(${nx}px,${ny}px)`;
+      if (state !== 'playing') return;
+      if (Math.hypot(nx, ny) < 24) { joyFired = null; return; }
+      const dir = Math.abs(nx) > Math.abs(ny) ? (nx > 0 ? 'right' : 'left') : (ny < 0 ? 'up' : 'down');
+      if (joyFired === dir) return;
+      joyFired = dir;
+      if (dir === 'left') moveLane(-1);
+      else if (dir === 'right') moveLane(1);
+      else if (dir === 'up') jump();
+    }
+    function endJoy(e) {
+      if (e.pointerId !== joyId) return;
+      joyId = null; joyFired = null;
+      knob.style.transform = 'translate(0,0)';
+    }
+    joy.addEventListener('pointerup', endJoy);
+    joy.addEventListener('pointercancel', endJoy);
     const mute = () => { S.setMuted(!S.muted); localStorage.setItem('skyEggyMute', S.muted ? '1' : '0'); syncMute(); };
     $('btn-mute').onclick = mute; $('btn-mute-title').onclick = mute;
     if (localStorage.getItem('skyEggyMute') === '1') S.setMuted(true);

@@ -22,7 +22,7 @@
     <button class="btn primary big" id="btn-start">开始奔跑</button>
     <div class="controls-hint">
       <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 变道 · <kbd>空格</kbd> 跳跃</span>
-      <span>手机：<b>左右滑动</b>变道 · <b>上滑 / 点按</b>跳跃，跳跃时会腾空转一圈朝你眨眼</span>
+      <span>手机：<b>摇杆左右</b>变道 · <b>上推 / 点按</b>跳跃（也可直接滑动），跳跃时会腾空转一圈朝你眨眼</span>
     </div>
     <a class="back-link" href="../index.html">← 返回游戏盒子</a>
   </div>
@@ -50,11 +50,10 @@
 </div>
 
 <div id="touch">
-  <button class="lane-btn left" id="touch-left">◀</button>
-  <button class="lane-btn right" id="touch-right">▶</button>
+  <div class="joystick" id="joystick"><div class="knob" id="knob"></div></div>
   <button class="jump-btn" id="touch-jump" type="button" aria-label="跳跃"><img class="jump-glyph" src="../assets/ui-jump.webp" alt="" draggable="false"></button>
 </div>
-<div class="swipe-tip" id="swipe-tip"><span class="arrow">◀</span> 左右滑动变道 · 上滑跳跃 <span class="arrow r">▶</span></div>
+<div class="swipe-tip" id="swipe-tip"><span class="arrow">◀</span> 摇杆左右变道 · 上推跳跃（也可滑动） <span class="arrow r">▶</span></div>
 <div class="bgm-tip" id="bgm-tip"><span class="bgm-note">♪</span><span id="bgm-tip-text">背景音乐加载中…</span></div>
 
 <div id="pause" class="overlay">

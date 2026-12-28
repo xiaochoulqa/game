@@ -49,6 +49,7 @@
     jumpBuffer: 0,
     idleTime: 0,
     yaw: Math.PI,
+    stun: 0,
   };
   const stats = { dews: 0, buds: 0, falls: 0, time: 0, combo: 0, comboTimer: 0, maxCombo: 0 };
   let bloomed = new Set();
@@ -56,6 +57,7 @@
   let finaleTimer = 0;
   let toastTimer = 0;
   let skinIndex = 0;
+  let portalCooldown = 0;
 
   // 存档：解锁进度与每关最佳成绩
   const SAVE_KEY = 'skyEggyProgress_v2';
@@ -100,11 +102,6 @@
     const pct = THREE.MathUtils.clamp((B.maxZ - player.pos.z) / Math.max(1, B.maxZ - B.minZ), 0, 1);
     $('progress-fill').style.width = (pct * 100).toFixed(1) + '%';
   }
-  const JUMP_ICONS = ['eggy_jump_yellow.png', 'eggy_jump_blue.png', 'eggy_jump_black.png', 'eggy_jump_pink.png'];
-  function syncJumpIcon() {
-    const btn = $('touch-jump');
-    if (btn) btn.style.backgroundImage = 'url(../assets/' + JUMP_ICONS[skinIndex] + ')';
-  }
   function buildSkinChips() {
     ['title-skins', 'pause-skins'].forEach((id) => {
       const box = $(id);
@@ -118,13 +115,11 @@
           S.unlock(); S.click();
           skinIndex = i;
           eggy.setVariant(i);
-          syncJumpIcon();
           document.querySelectorAll('.skin-chip').forEach((c) => c.classList.toggle('active', +c.dataset.skin === i));
         };
         box.appendChild(el);
       });
     });
-    syncJumpIcon();
   }
 
   function buildLevelGrid() {
@@ -188,6 +183,9 @@
     player.jumpBuffer = 0;
     player.idleTime = 0;
     player.yaw = Math.PI; // 面朝前进方向（-Z），背对镜头
+    player.stun = 0;
+    portalCooldown = 0;
+    world.crumbleControllers.forEach((c) => c.reset());
     world.lanternControllers.forEach((l) => l.reset());
     world.dewObjects.forEach((d) => { d.visible = true; d.userData.collected = false; });
     world.budControllers.forEach((b) => b.ctrl.bloomReset());
@@ -205,7 +203,9 @@
     show('title', false); show('levels', false); show('pause', false); show('result', false);
     $('hud').classList.add('visible');
     if (window.matchMedia('(pointer:coarse)').matches) $('touch').classList.add('visible');
-    toast('第 ' + levelNum + ' 关 · ' + LEVEL.name + '  ✦', 2.0);
+    const gTypes = LEVEL.gadgetTypes;
+    const gText = gTypes.length > 2 ? gTypes.length + ' 种机关' : gTypes.map((t) => window.LEVEL_GADGET_NAMES[t]).join(' · ');
+    toast('第 ' + levelNum + ' 关 · ' + LEVEL.name + (gText ? '  ▸ ' + gText : '  ✦'), 2.2);
   }
   function startGame() {
     // 从上次解锁的最新关开始，仍可经选关回到任意已解锁关卡
@@ -283,6 +283,9 @@
     player.grounded = false;
     player.ground = null;
     player.jumpsLeft = 2;
+    player.stun = 0;
+    portalCooldown = 0;
+    world.crumbleControllers.forEach((c) => c.reset());
     S.fall();
     flash();
     toast('回到暖灯旁，再试一次～', 1.5);
@@ -315,6 +318,53 @@
 
     if (state === 'playing') {
       stats.time += dt;
+      portalCooldown = Math.max(0, portalCooldown - dt);
+      player.stun = Math.max(0, player.stun - dt);
+
+      // 上升气流：在气流柱内持续托起玩家
+      for (const w of world.windControllers) {
+        const p = LEVEL.byId[w.g.platformId];
+        const cx = (p.currX != null ? p.currX : p.x) + w.g.ox;
+        const cz = (p.currZ != null ? p.currZ : p.z) + w.g.oz;
+        const py = p.currY != null ? p.currY : p.y;
+        const dx = player.pos.x - cx, dz = player.pos.z - cz, dy = player.pos.y - py;
+        if (dx * dx + dz * dz < w.g.radius * w.g.radius && dy > -0.25 && dy < w.g.height) {
+          player.vel.y = Math.min(9.5, player.vel.y + w.g.force * dt);
+          player.grounded = false; player.ground = null;
+          player.jumpsLeft = Math.max(player.jumpsLeft, 1);
+        }
+      }
+      // 旋转扫杆：碰到横杆沿切向弹开（带短暂硬直，避免连击）
+      if (player.stun <= 0) {
+        for (const s of world.spinnerControllers) {
+          const p = LEVEL.byId[s.g.platformId];
+          const cx = p.currX != null ? p.currX : p.x;
+          const cz = p.currZ != null ? p.currZ : p.z;
+          const py = p.currY != null ? p.currY : p.y;
+          if (Math.hypot(player.pos.x - cx, player.pos.z - cz) > s.g.length + 0.65) continue;
+          const dy = player.pos.y - py;
+          if (dy < 0.1 || dy > s.g.height + 0.62) continue;
+          const ca = Math.cos(s.angle), sa = Math.sin(s.angle);
+          const rx = player.pos.x - cx, rz = player.pos.z - cz;
+          const along = rx * ca - rz * sa;
+          if (Math.abs(along) > s.g.length + 0.32) continue;
+          const perp = rx * sa + rz * ca;
+          if (Math.abs(perp) < 0.48) {
+            const side = perp >= 0 ? 1 : -1;
+            player.vel.x = sa * side * 7.5 + rx * 0.6;
+            player.vel.z = ca * side * 7.5 + rz * 0.6;
+            player.vel.y = 4.6;
+            player.grounded = false; player.ground = null;
+            player.stun = 0.55;
+            eggy.pulseSquash(0.6);
+            world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xff8a7a, 22, { speed: 4.2, life: 0.7, size: 0.55, up: 1.5 });
+            S.fall();
+            toast('被旋转扫杆弹开了！', 1.2);
+            break;
+          }
+        }
+      }
+
       let ix = touchInput.x, iz = touchInput.z;
       if (keys.KeyA || keys.ArrowLeft) ix -= 1;
       if (keys.KeyD || keys.ArrowRight) ix += 1;
@@ -330,7 +380,8 @@
         player.pos.z += player.ground.dz;
       }
       const accel = player.grounded ? 34 : 20;
-      const tx = ix * MOVE_SPEED, tz = iz * MOVE_SPEED;
+      const stunMul = player.stun > 0 ? 0.35 : 1;
+      const tx = ix * MOVE_SPEED * stunMul, tz = iz * MOVE_SPEED * stunMul;
       const k = Math.min(1, accel * dt / MOVE_SPEED);
       player.vel.x += (tx - player.vel.x) * k;
       player.vel.z += (tz - player.vel.z) * k;
@@ -373,6 +424,8 @@
       // 平台落地检测
       let landed = null;
       for (const p of LEVEL.platforms) {
+        const cc = world.crumbleControllers.get(p.id);
+        if (cc && cc.gone) continue;
         const dx = player.pos.x - p.currX, dz = player.pos.z - p.currZ;
         const rad = p.r + PLAYER_R;
         if (dx * dx + dz * dz > rad * rad) continue;
@@ -392,7 +445,34 @@
           world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.06, 0)), 0xfff0db, 12, { speed: 2.6, life: 0.5, size: 0.4, up: 0.2 });
           S.land();
         }
-        if (landed.kind === 'spring') {
+        const crumble = world.crumbleControllers.get(landed.id);
+        if (crumble) crumble.trigger();
+        const boost = LEVEL.gadgets.find((g) => g.type === 'boost' && g.platformId === landed.id);
+        const portal = LEVEL.gadgets.find((g) => g.type === 'portal' && g.platformId === landed.id);
+        if (boost) {
+          player.vel.x = boost.dirX * boost.power;
+          player.vel.z = boost.dirZ * boost.power;
+          player.vel.y = boost.lift;
+          player.grounded = false; player.ground = null;
+          player.jumpsLeft = 1;
+          const bc = world.boostControllers.get(landed.id);
+          if (bc) bc.pulse();
+          eggy.triggerJump(); eggy.pulseSquash(1.0);
+          world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.2, 0)), 0x8ef0d0, 24, { speed: 4.5, life: 0.7, size: 0.55, up: 1.6 });
+          S.spring();
+          toast('加速带 · 咻！', 1.1);
+        } else if (portal && portalCooldown <= 0) {
+          const dest = LEVEL.byId[portal.toId];
+          world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xc9a4ff, 26, { speed: 3.5, life: 0.8, size: 0.6, up: 1.5 });
+          player.pos.set(dest.currX != null ? dest.currX : dest.x, (dest.currY != null ? dest.currY : dest.y) + 0.25, dest.currZ != null ? dest.currZ : dest.z);
+          player.vel.set(0, 0, 0);
+          player.grounded = false; player.ground = null;
+          player.jumpsLeft = 2;
+          portalCooldown = 2.6;
+          world.particles.burst(player.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0x9be4ff, 26, { speed: 3.5, life: 0.8, size: 0.6, up: 1.5 });
+          S.checkpoint();
+          toast('传送门 · 已跃迁 ✦', 1.4);
+        } else if (landed.kind === 'spring') {
           player.vel.y = SPRING_V;
           player.grounded = false; player.ground = null;
           player.jumpsLeft = 1;
@@ -563,7 +643,8 @@
   const joy = $('joystick'), knob = $('knob');
   let joyId = null, joyBase = { x: 0, y: 0 };
   joy.addEventListener('pointerdown', (e) => {
-    joyId = e.pointerId; joy.setPointerCapture(e.pointerId);
+    joyId = e.pointerId;
+    try { joy.setPointerCapture(e.pointerId); } catch (_) {}
     const r = joy.getBoundingClientRect();
     joyBase = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     moveJoy(e);

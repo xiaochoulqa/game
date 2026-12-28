@@ -426,21 +426,41 @@
     const budControllers = [];
     const mushroomControllers = new Map();
     const lanternControllers = new Map();
+    const crumbleControllers = new Map();
+    const boostControllers = new Map();
+    const windControllers = [];
+    const spinnerControllers = [];
+    const portalControllers = new Map();
     let greatTree = null;
 
     LEVEL.platforms.forEach((p, idx) => {
       const g = new THREE.Group();
       g.position.set(p.x, p.y, p.z);
 
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r * 0.97, 0.42, 32), zm.grass);
+      const isCrumble = p.kind === 'crumble';
+      const capMat = isCrumble ? new THREE.MeshStandardMaterial({ color: 0xd99a76, roughness: 0.88 }) : zm.grass;
+      const lawnMat = isCrumble ? new THREE.MeshStandardMaterial({ color: 0xf0b88e, roughness: 0.82 }) : zm.grassHi;
+      const rimMat = isCrumble ? new THREE.MeshBasicMaterial({ color: 0xff8f63 }) : matRim;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r * 0.97, 0.42, 32), capMat);
       cap.position.y = -0.21; cap.receiveShadow = true; cap.castShadow = true;
       g.add(cap);
-      const lawn = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.94, p.r * 0.94, 0.06, 32), zm.grassHi);
+      const lawn = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.94, p.r * 0.94, 0.06, 32), lawnMat);
       lawn.position.y = 0.015; lawn.receiveShadow = true;
       g.add(lawn);
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(p.r * 0.985, 0.075, 8, 40), matRim);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(p.r * 0.985, 0.075, 8, 40), rimMat);
       rim.rotation.x = Math.PI / 2; rim.position.y = -0.02;
       g.add(rim);
+      if (isCrumble) {
+        // 裂纹视觉：几条交错暗色细条
+        const crackMat = new THREE.MeshBasicMaterial({ color: 0x8b4f42, transparent: true, opacity: 0.72 });
+        for (let k = 0; k < 4; k++) {
+          const a = seeded(idx * 37 + k) * Math.PI * 2;
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(p.r * 0.72, 0.012, 0.035), crackMat);
+          bar.position.set(Math.cos(a) * p.r * 0.15, 0.052, Math.sin(a) * p.r * 0.15);
+          bar.rotation.y = a + 0.6;
+          g.add(bar);
+        }
+      }
       const depth = p.r * 1.45 + 0.45;
       const rock = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.96, p.r * 0.2, depth, 11, 1), zm.rock);
       rock.position.y = -0.42 - depth / 2;
@@ -519,6 +539,120 @@
       }
       root.add(g);
       islandObjects.set(p.id, g);
+    });
+
+    // ===== 蛋仔派对式机关：视觉与控制器 =====
+    (LEVEL.gadgets || []).forEach((g) => {
+      const p = LEVEL.byId[g.platformId];
+      const island = islandObjects.get(g.platformId);
+      if (!p || !island) return;
+
+      if (g.type === 'crumble') {
+        const cfg = p.crumble || { delay: 0.9, respawn: 2.5 };
+        const ctrl = {
+          phase: 'idle', t: 0, gone: false,
+          trigger() { if (this.phase === 'idle') { this.phase = 'shake'; this.t = 0; } },
+          reset() { this.phase = 'idle'; this.t = 0; this.gone = false; island.visible = true; island.position.set(p.x, p.y, p.z); },
+          update(dt, t) {
+            if (this.phase === 'shake') {
+              this.t += dt;
+              island.position.x = p.x + Math.sin(t * 52) * 0.06;
+              island.position.z = p.z + Math.cos(t * 47) * 0.06;
+              island.position.y = p.y - this.t * 0.06;
+              if (this.t >= cfg.delay) { this.phase = 'gone'; this.t = 0; this.gone = true; island.visible = false; }
+            } else if (this.phase === 'gone') {
+              this.t += dt;
+              if (this.t >= cfg.respawn) { this.phase = 'idle'; this.t = 0; this.gone = false; island.visible = true; island.position.set(p.x, p.y, p.z); }
+            }
+          },
+        };
+        crumbleControllers.set(g.platformId, ctrl);
+      } else if (g.type === 'boost') {
+        const grp = new THREE.Group();
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 1.75),
+          new THREE.MeshStandardMaterial({ color: 0x4ec9b0, emissive: 0x1e8c78, emissiveIntensity: 0.55, roughness: 0.4 }));
+        plate.position.y = 0.06;
+        grp.add(plate);
+        const arrows = [];
+        for (let k = 0; k < 3; k++) {
+          const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.42, 3),
+            new THREE.MeshBasicMaterial({ color: 0xfff6d0 }));
+          arrow.rotation.x = -Math.PI / 2;
+          arrow.scale.set(1, 1, 0.18);
+          arrow.position.set(0, 0.11, -0.5 + k * 0.5);
+          grp.add(arrow); arrows.push(arrow);
+        }
+        grp.rotation.y = Math.atan2(-g.dirX, -g.dirZ);
+        island.add(grp);
+        let flash = 0;
+        boostControllers.set(g.platformId, {
+          pulse() { flash = 0.5; },
+          update(dt, t) {
+            flash = Math.max(0, flash - dt);
+            plate.material.emissiveIntensity = 0.55 + flash * 1.8 + Math.sin(t * 4) * 0.12;
+            arrows.forEach((a, k) => { a.position.y = 0.11 + Math.sin(t * 5 + k * 0.9) * 0.02; });
+          },
+        });
+      } else if (g.type === 'wind') {
+        const grp = new THREE.Group();
+        grp.position.set(g.ox, 0, g.oz);
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(g.radius, g.radius * 0.72, g.height, 18, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xc6f2ff, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false }));
+        tube.position.y = g.height / 2;
+        grp.add(tube);
+        const rings = [];
+        for (let k = 0; k < 4; k++) {
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(g.radius * (0.78 + k * 0.04), 0.035, 6, 20),
+            new THREE.MeshBasicMaterial({ color: 0xe0f9ff, transparent: true, opacity: 0.55, depthWrite: false }));
+          ring.rotation.x = Math.PI / 2;
+          ring.position.y = k * g.height / 4;
+          grp.add(ring); rings.push(ring);
+        }
+        island.add(grp);
+        windControllers.push({ g, update(t) {
+          rings.forEach((ring, k) => {
+            const f = (t * 0.65 + k / rings.length + g.phase / 6.28) % 1;
+            ring.position.y = f * g.height;
+            ring.material.opacity = 0.6 * Math.sin(f * Math.PI);
+          });
+        } });
+      } else if (g.type === 'spinner') {
+        const grp = new THREE.Group();
+        grp.position.y = g.height;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, g.height + 0.12, 10),
+          new THREE.MeshStandardMaterial({ color: 0xc98f6b, roughness: 0.7 }));
+        pole.position.y = -(g.height + 0.12) / 2 + 0.06;
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, g.length * 2, 10),
+          new THREE.MeshStandardMaterial({ color: 0xff8a7a, emissive: 0x9a3025, emissiveIntensity: 0.25, roughness: 0.45 }));
+        bar.rotation.z = Math.PI / 2;
+        grp.add(pole, bar);
+        [-1, 1].forEach((s) => {
+          const ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10),
+            new THREE.MeshStandardMaterial({ color: 0xffdd98, emissive: 0x8a5a20, emissiveIntensity: 0.3, roughness: 0.4 }));
+          ball.position.x = s * g.length;
+          grp.add(ball);
+        });
+        island.add(grp);
+        spinnerControllers.push({ g, angle: g.phase, update(t) { this.angle = t * g.speed + g.phase; grp.rotation.y = this.angle; } });
+      } else if (g.type === 'portal') {
+        const grp = new THREE.Group();
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.11, 10, 28),
+          new THREE.MeshStandardMaterial({ color: 0xc9a4ff, emissive: 0x7b4fd8, emissiveIntensity: 0.75, roughness: 0.3 }));
+        ring.position.y = 1.05;
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(0.78, 24),
+          new THREE.MeshBasicMaterial({ color: 0x9be4ff, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
+        disc.position.y = 1.05;
+        grp.add(ring, disc);
+        island.add(grp);
+        portalControllers.set(g.platformId, { g, update(t) { ring.rotation.z = t * 0.9; disc.material.opacity = 0.28 + Math.sin(t * 3) * 0.1; } });
+        const dest = islandObjects.get(g.toId);
+        if (dest) {
+          const halo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 8, 24),
+            new THREE.MeshBasicMaterial({ color: 0x9be4ff, transparent: true, opacity: 0.55 }));
+          halo.rotation.x = Math.PI / 2; halo.position.y = 0.09;
+          dest.add(halo);
+        }
+      }
     });
 
     // 风铃装饰（第二主题起）
@@ -621,6 +755,11 @@
       budControllers.forEach((b) => b.ctrl.update(dt));
       mushroomControllers.forEach((m) => m.update(dt));
       lanternControllers.forEach((l) => l.update(t));
+      crumbleControllers.forEach((c) => c.update(dt, t));
+      boostControllers.forEach((c) => c.update(dt, t));
+      windControllers.forEach((c) => c.update(t));
+      spinnerControllers.forEach((c) => c.update(t));
+      portalControllers.forEach((c) => c.update(t));
       if (greatTree) greatTree.update(dt, t);
       dewObjects.forEach((d) => {
         if (d.userData.collected) return;
@@ -648,6 +787,7 @@
     return {
       particles, texGlow, islandObjects, budControllers, mushroomControllers,
       lanternControllers, dewObjects,
+      crumbleControllers, boostControllers, windControllers, spinnerControllers, portalControllers,
       setGreatTreeIgnite: () => greatTree && greatTree.ignite(),
       update, dispose,
     };
