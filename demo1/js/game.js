@@ -100,6 +100,11 @@
     const pct = THREE.MathUtils.clamp((B.maxZ - player.pos.z) / Math.max(1, B.maxZ - B.minZ), 0, 1);
     $('progress-fill').style.width = (pct * 100).toFixed(1) + '%';
   }
+  const JUMP_ICONS = ['eggy_jump_yellow.png', 'eggy_jump_blue.png', 'eggy_jump_black.png', 'eggy_jump_pink.png'];
+  function syncJumpIcon() {
+    const btn = $('touch-jump');
+    if (btn) btn.style.backgroundImage = 'url(../assets/' + JUMP_ICONS[skinIndex] + ')';
+  }
   function buildSkinChips() {
     ['title-skins', 'pause-skins'].forEach((id) => {
       const box = $(id);
@@ -113,11 +118,13 @@
           S.unlock(); S.click();
           skinIndex = i;
           eggy.setVariant(i);
+          syncJumpIcon();
           document.querySelectorAll('.skin-chip').forEach((c) => c.classList.toggle('active', +c.dataset.skin === i));
         };
         box.appendChild(el);
       });
     });
+    syncJumpIcon();
   }
 
   function buildLevelGrid() {

@@ -302,6 +302,11 @@
   function syncTouch() { $('touch').classList.toggle('visible', isTouch && state === 'playing'); }
   function toast(msg, dur) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); toastTimer = dur || 1.6; }
   function flash() { const el = $('flash'); el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 90); }
+  const JUMP_ICONS = ['eggy_jump_yellow.png', 'eggy_jump_blue.png', 'eggy_jump_black.png', 'eggy_jump_pink.png'];
+  function syncJumpIcon() {
+    const btn = $('touch-jump');
+    if (btn) btn.style.backgroundImage = 'url(../assets/' + JUMP_ICONS[skinIndex] + ')';
+  }
   function buildSkinChips() {
     ['title-skins', 'pause-skins'].forEach((id) => {
       const box = $(id); box.innerHTML = '';
@@ -311,12 +316,14 @@
         el.dataset.skin = i; el.title = v.name;
         el.onclick = () => {
           S.unlock(); S.click(); skinIndex = i; eggy.setVariant(i);
+          syncJumpIcon();
           localStorage.setItem('skyEggySkin', String(i));
           document.querySelectorAll('.skin-chip').forEach((c) => c.classList.toggle('active', +c.dataset.skin === i));
         };
         box.appendChild(el);
       });
     });
+    syncJumpIcon();
   }
   function updateHUD() {
     $('stat-score').textContent = stats.score;
