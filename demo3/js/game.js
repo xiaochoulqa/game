@@ -22,7 +22,7 @@
   let perf = 0, last = 0, elapsed = 0, dist = 0, speed = 11, toastTimer = 0;
   let lane = 1, px = 0, py = 0, vy = 0, grounded = true, turnYaw = 0, turnRoll = 0, swipeTipTimer = 0, airT = 0;
   let spinYaw = 0; // 当前跳跃已转角度 [0, 2π]，落地归零与转满 360° 完全等价
-  let spawnTimer = 0, spawnInterval = 1.15, lastSafeLane = 1, lastRowDouble = false;
+  let spawnTimer = 0, spawnInterval = 0.92, lastSafeLane = 1, lastRowDouble = false;
   let bgmTipTimer = 0;
   function setBgmTip(state) {
     const el = $('bgm-tip'), txt = $('bgm-tip-text');
@@ -254,16 +254,16 @@
 
   function spawnRow() {
     const d = dist;
-    // 按时间间隔生成，保证高速时两行障碍之间仍有 >=0.72s 的反应/变道时间
-    const interval = clamp(1.15 - d * 0.0007, 0.72, 1.15);
+    // 按时间间隔生成，5× 高速下两行障碍仍至少留 0.50s 反应/变道时间
+    const interval = clamp(0.92 - d * 0.0005, 0.50, 0.92);
     const p = clamp(d / 1400, 0, 1);
     const pattern = Math.random();
-    if (pattern < 0.28) {
+    if (pattern < 0.16) {
       // 纯星露行（喘息行）
       const l = Math.floor(Math.random() * 3);
       for (let j = 0; j < 3; j++) { const o = makeObject('dew', l); o.position.z = -78 - j * 1.6; }
       lastRowDouble = false;
-    } else if (pattern < 0.72 - p * 0.08 || lastRowDouble) {
+    } else if (pattern < 0.70 - p * 0.08 || lastRowDouble) {
       // 单障碍 + 星露：任意一侧都留 2 条道，绝不封路
       const blocked = Math.floor(Math.random() * 3);
       makeObject(Math.random() < 0.55 ? 'high' : 'low', blocked);
@@ -327,7 +327,7 @@
   function startGame() {
     S.unlock(); S.click(); clearObjects();
     stats = { score: 0, dew: 0, combo: 0 };
-    elapsed = 0; dist = 0; speed = 11; spawnTimer = 0; spawnInterval = 1.15;
+    elapsed = 0; dist = 0; speed = 11; spawnTimer = 0; spawnInterval = 0.92;
     lastSafeLane = 1; lastRowDouble = false;
     applySky(0);
     lane = 1; px = LANES[1]; py = 0; vy = 0; grounded = true; turnYaw = 0; turnRoll = 0; airT = 0;
@@ -389,7 +389,7 @@
     if (state === 'playing') {
       elapsed += dt;
       applySky(elapsed);
-      speed = 11 + Math.min(11, elapsed * 0.16);
+      speed = 11 + Math.min(44, elapsed * 0.22); // 1.0× → 5.0×（约 200s 达上限）
       dist += speed * dt;
       // 变道插值
       px += (LANES[lane] - px) * Math.min(1, dt * 14);
@@ -416,12 +416,14 @@
       // 物件移动与碰撞
       for (let i = objects.length - 1; i >= 0; i--) {
         const o = objects[i];
+        const prevZ = o.position.z;
         o.position.z += dz;
         if (o.userData.kind === 'dew') { o.rotation.y += dt * 2.2; o.position.y = 0.95 + Math.sin(perf * 3 + o.position.z * 0.2) * 0.12; }
         else o.rotation.y += dt * 0.35;
         const dLane = Math.abs(o.position.x - px);
-        const dZ = Math.abs(o.position.z - 0);
-        if (dLane < 0.95 && dZ < 0.72) {
+        // 5× 高速下做扫掠判定，避免低帧率单帧跨过碰撞窗口
+        const sweptHit = Math.min(prevZ, o.position.z) <= 0.72 && Math.max(prevZ, o.position.z) >= -0.72;
+        if (dLane < 0.95 && sweptHit) {
           if (o.userData.kind === 'dew') {
             stats.dew++; stats.combo++;
             stats.score += 15 + Math.min(30, stats.combo * 2);
