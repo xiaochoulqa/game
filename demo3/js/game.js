@@ -338,7 +338,7 @@
     show('title', false); show('pause', false); show('result', false);
     $('hud').classList.add('visible');
     if (isTouch) { $('touch').classList.add('visible'); showSwipeTip(); }
-    updateHUD(); toast('摇杆左右变道 · 上推跳跃，空中转一圈朝你眨眼', 2.2);
+    updateHUD(); toast('左右键变道 · 跳跃键起跳，空中转一圈朝你眨眼', 2.2);
   }
   function goHome() {
     S.click(); state = 'title'; clearObjects(); hideSwipeTip(); applySky(0);
@@ -499,41 +499,9 @@
     $('btn-pause').onclick = togglePause;
     $('btn-home').onclick = goHome;
     $('btn-home-result').onclick = goHome;
+    $('touch-left').onclick = () => moveLane(-1);
+    $('touch-right').onclick = () => moveLane(1);
     $('touch-jump').onclick = jump;
-    // 触控摇杆（与 demo1 同款）：左右拨动变道、上推跳跃，一次拨动只触发一次动作
-    const joy = $('joystick'), knob = $('knob');
-    let joyId = null, joyBase = { x: 0, y: 0 }, joyFired = null;
-    joy.addEventListener('pointerdown', (e) => {
-      joyId = e.pointerId;
-      try { joy.setPointerCapture(e.pointerId); } catch (_) {}
-      const r = joy.getBoundingClientRect();
-      joyBase = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      joyFired = null;
-      moveJoy(e);
-    });
-    joy.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) moveJoy(e); });
-    function moveJoy(e) {
-      const dx = e.clientX - joyBase.x, dy = e.clientY - joyBase.y;
-      const dist = Math.hypot(dx, dy), max = 42;
-      const k = dist > max ? max / dist : 1;
-      const nx = dx * k, ny = dy * k;
-      knob.style.transform = `translate(${nx}px,${ny}px)`;
-      if (state !== 'playing') return;
-      if (Math.hypot(nx, ny) < 24) { joyFired = null; return; }
-      const dir = Math.abs(nx) > Math.abs(ny) ? (nx > 0 ? 'right' : 'left') : (ny < 0 ? 'up' : 'down');
-      if (joyFired === dir) return;
-      joyFired = dir;
-      if (dir === 'left') moveLane(-1);
-      else if (dir === 'right') moveLane(1);
-      else if (dir === 'up') jump();
-    }
-    function endJoy(e) {
-      if (e.pointerId !== joyId) return;
-      joyId = null; joyFired = null;
-      knob.style.transform = 'translate(0,0)';
-    }
-    joy.addEventListener('pointerup', endJoy);
-    joy.addEventListener('pointercancel', endJoy);
     const mute = () => { S.setMuted(!S.muted); localStorage.setItem('skyEggyMute', S.muted ? '1' : '0'); syncMute(); };
     $('btn-mute').onclick = mute; $('btn-mute-title').onclick = mute;
     if (localStorage.getItem('skyEggyMute') === '1') S.setMuted(true);
