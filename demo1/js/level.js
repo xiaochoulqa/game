@@ -1,6 +1,6 @@
 /* 云上星芽 · 20 关程序化关卡生成（4 档难度，由易到难，关卡逐级加长）
  * 每关沿 -Z 延伸，含花苞、星露、弹簧蘑菇、移动平台、检查点与终点星芽之树。
- * 另含蛋仔派对式机关：加速带、塌陷平台、上升气流、旋转扫杆、风圈、弹板，按关卡逐步解锁。
+ * 另含蛋仔派对式机关：加速带、塌陷平台、上升气流、旋转扫杆、风圈、弹板；弹板每关都有，数量随关卡递增。
  * 生成时对每一跳做可达性钳制，保证无论难度都能凭单跳 / 二段跳 / 弹簧通过。
  */
 (function () {
@@ -255,16 +255,30 @@
       crumble: num >= 4 ? 1 + (tier >= 1 ? 1 : 0) + (tier === 3 ? 1 : 0) : 0,
       wind: num >= 6 ? (tier >= 2 ? 2 : 1) : 0,
       spinner: num >= 8 ? (tier >= 2 ? 2 : 1) : 0,
-      bouncer: num >= 16 ? (num >= 19 ? 2 : 1) : 0,
+      bouncer: 1 + Math.floor((num - 1) / 5), // 每关都有弹板：1 → 4 个，仅数量不同
       windring: num >= 13 ? 1 : 0,
     };
+    // 弹板：每关均有，均匀分布在主线中段，踩上把玩家弹回主线前两个平台
+    const bouncerPool = mainIds.filter((id, idx) => {
+      const p = byId[id];
+      return idx >= 3 && idx <= mainIds.length - 4 &&
+        (p.kind === 'normal' || p.kind === 'checkpoint') &&
+        !p.bud && !springLanding.has(id) && !p.windLiftTarget && !p.gadgetLock;
+    });
+    for (let k = 0; k < counts.bouncer && bouncerPool.length; k++) {
+      const pick = bouncerPool.splice(Math.min(Math.floor((k + 0.5) * bouncerPool.length / counts.bouncer), bouncerPool.length - 1), 1)[0];
+      const idx = mainIds.indexOf(pick);
+      byId[pick].gadgetLock = true;
+      gadgets.push({ type: 'bouncer', platformId: pick, backId: mainIds[idx - 2] });
+    }
+    const bouncerBackIds = new Set(gadgets.filter((g) => g.type === 'bouncer').map((g) => g.backId));
     // 上升气流：进入即自动托起（无需按跳），下一座主平台抬高到只能靠气流抵达
     for (let k = 0; k < counts.wind; k++) {
       const id = takePlatform((p) => {
         const idx = mainIds.indexOf(p.id);
         if (idx >= mainIds.length - 2) return false;
         const nxt = byId[mainIds[idx + 1]];
-        return !nxt.bud && !springLanding.has(nxt.id) && !nxt.gadgetLock && nxt.r >= 1.6;
+        return !nxt.bud && !springLanding.has(nxt.id) && !nxt.gadgetLock && !bouncerBackIds.has(nxt.id) && nxt.r >= 1.6;
       });
       if (!id) break;
       const p = byId[id], nxt = nextPlatform(id);
@@ -296,17 +310,6 @@
         phase: +(seeded(seed + 113 + k) * 6.28).toFixed(2) };
       p.gadgetLock = true;
       gadgets.push(g);
-    }
-    // 弹板：后段关卡登场，踩上把玩家弹回主线前两个平台
-    for (let k = 0; k < counts.bouncer; k++) {
-      const id = takePlatform((p) => {
-        const idx = mainIds.indexOf(p.id);
-        return idx >= 3 && idx <= mainIds.length - 3;
-      });
-      if (!id) break;
-      const idx = mainIds.indexOf(id);
-      byId[id].gadgetLock = true;
-      gadgets.push({ type: 'bouncer', platformId: id, backId: mainIds[idx - 2] });
     }
     // 旋转扫杆：绕中心旋转的横杆，高速扫过，碰到会被弹开
     for (let k = 0; k < counts.spinner; k++) {
