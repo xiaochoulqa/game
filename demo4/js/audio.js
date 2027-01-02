@@ -1,5 +1,7 @@
 /* 星海守卫战 · 音效（WebAudio 合成）+ 多曲目 BGM（超燃竞技场 s1 / s4 / s10 / 退场）
- * BGM 加载策略：先加载第一首 s1，就绪后再串行预取其余曲目，避免阻塞进入页面。
+ * 加载策略：先加载第一首 s1，就绪后再串行预取其余曲目（s4 → s10 → out），避免阻塞进入页面。
+ * 切歌策略：setBgm 只设定「目标曲目」；目标已就绪立即切换；尚未加载完时保持当前曲目继续播放，
+ *          等目标曲目 canplay 后自动切入——既不静音也不丢切换。加载失败自动重试（最多 3 次）。
  * 静音只关 BGM（setMuted 仅作用于音频元素），音效始终开启。
  */
 (function () {
@@ -12,18 +14,19 @@
     out: '../assets/bgm/arena-out.mp3',
   };
   const PRELOAD_ORDER = ['s4', 's10', 'out']; // s1 之后依次预取
+  const MAX_RETRY = 3;
 
   class Sound {
     constructor() {
       this.ctx = null;
       this.master = null;
       this.muted = false;        // 仅静音 BGM
-      this.bgm = null;           // 当前曲目的 Audio 元素
-      this.bgmName = null;
+      this.bgm = null;           // 当前实际在播放的曲目 Audio 元素
+      this.bgmName = null;       // 目标曲目（随波次切换）
       this.bgmState = 'idle';    // idle | loading | ready | error（首曲状态）
       this.bgmListeners = [];
       this.bgmDuck = false;
-      this.tracks = {};          // name -> { audio, state, ready, cbs }
+      this.tracks = {};          // name -> { audio, state, ready, retries }
       this._preloadIdx = 0;
       this._primed = false;
       this._wantPlay = false;
@@ -34,6 +37,7 @@
       fn(this.bgmState);
     }
     emitBgmState(s) {
+      if (this.bgmState === s) return;
       this.bgmState = s;
       this.bgmListeners.forEach((fn) => fn(s));
     }
@@ -41,51 +45,64 @@
       if (this._primed) return;
       this._primed = true;
       this.emitBgmState('loading');
-      const t = this._ensureTrack('s1');
       this.bgmName = 's1';
-      this.bgm = t.audio;
-      this._applyVolume();
-      if (t.ready || t.state === 'error') this._loadNextSerial();
-      else t.cbs.push(() => this._loadNextSerial());
+      this._ensureTrack('s1');
     }
-    _ensureTrack(name) {
-      let t = this.tracks[name];
-      if (t) return t;
+    // 创建音频元素并开始加载；失败自动重试
+    _ensureTrack(name, retries = 0) {
+      const cur = this.tracks[name];
+      if (cur && cur.state !== 'error') return cur;
       const audio = new Audio();
       audio.preload = 'auto';
       audio.loop = name !== 'out';
       audio.volume = 0.5;
       audio.muted = this.muted;
-      audio.src = TRACKS[name];
-      t = { audio, state: 'loading', ready: false, cbs: [] };
+      const t = { audio, state: 'loading', ready: false, retries };
       this.tracks[name] = t;
-      const fire = () => t.cbs.splice(0).forEach((fn) => fn(t));
-      const markReady = () => {
-        if (t.ready) return;
+      const onReady = () => {
+        if (this.tracks[name] !== t || t.state !== 'loading') return;
         t.ready = true;
         t.state = 'ready';
-        if (name === 's1' && this.bgmState === 'loading') this.emitBgmState('ready');
-        if (this.bgm === audio && this._wantPlay && audio.paused) this._playAudio(audio);
-        fire();
+        if (name === 's1') this.emitBgmState('ready');
+        // 波次已经切到这首：就绪后立即切入
+        if (name === this.bgmName && this._wantPlay) this._activate(name);
+        this._primePreload();
       };
-      audio.addEventListener('canplay', markReady);
-      audio.addEventListener('canplaythrough', markReady);
-      audio.addEventListener('error', () => {
-        if (t.state === 'error') return;
+      const onError = () => {
+        if (this.tracks[name] !== t || t.state !== 'loading') return;
+        if (t.retries < MAX_RETRY) {
+          const wait = 1200 * (t.retries + 1);
+          setTimeout(() => {
+            if (this.tracks[name] !== t) return;
+            this.tracks[name] = null;
+            delete this.tracks[name];
+            const nt = this._ensureTrack(name, t.retries + 1);
+            if (name === this.bgmName && this._wantPlay && nt.ready) this._activate(name);
+            if (nt.state === 'error') this._primePreload();
+          }, wait);
+          return;
+        }
         t.state = 'error';
+        t.ready = false;
         if (name === 's1') this.emitBgmState('error');
-        fire();
-      });
-      audio.load();
+        this._primePreload();
+      };
+      audio.addEventListener('canplay', onReady);
+      audio.addEventListener('canplaythrough', onReady);
+      audio.addEventListener('error', onError);
+      audio.src = TRACKS[name];
+      try { audio.load(); } catch (e) {}
       return t;
     }
-    // 串行预取：上一首 canplay 完成后再创建加载下一首
-    _loadNextSerial() {
-      if (this._preloadIdx >= PRELOAD_ORDER.length) return;
-      const name = PRELOAD_ORDER[this._preloadIdx++];
-      const t = this._ensureTrack(name);
-      if (t.ready || t.state === 'error') { this._loadNextSerial(); return; }
-      t.cbs.push(() => this._loadNextSerial());
+    // 串行预取：s1 之后，上一首就绪（或彻底失败）再加载下一首
+    _primePreload() {
+      while (this._preloadIdx < PRELOAD_ORDER.length) {
+        const name = PRELOAD_ORDER[this._preloadIdx];
+        const t = this.tracks[name];
+        if (!t) { this._ensureTrack(name); return; }
+        if (t.state === 'loading') return; // 等当前这首
+        this._preloadIdx++;
+      }
     }
     unlock() {
       if (this.ctx) {
@@ -102,36 +119,47 @@
       if (!this.bgmName) this.prime();
       this._playCurrent();
     }
+    // 设定目标曲目（波次切歌入口）
     setBgm(name, opts = {}) {
       if (!TRACKS[name]) return;
       const loop = opts.loop !== undefined ? opts.loop : name !== 'out';
       const restart = !!opts.restart;
-      if (this.bgmName === name && !restart) {
-        if (this.bgm) this.bgm.loop = loop;
-        if (!opts.silent) this._playCurrent();
-        return;
-      }
-      const prev = this.bgm;
-      if (prev) {
-        prev.pause();
-        try { prev.currentTime = 0; } catch (e) {}
-      }
+      this.bgmName = name;
       const t = this._ensureTrack(name);
       t.audio.loop = loop;
       t.audio.muted = this.muted;
-      t.audio.volume = 0.5;
-      this.bgmName = name;
-      this.bgm = t.audio;
+      if (restart) { try { t.audio.currentTime = 0; } catch (e) {} }
+      if (opts.silent) return;
+      this._wantPlay = true;
+      if (t.ready) this._activate(name);
+      // 未就绪：当前曲目继续播放，onReady 时自动切换到目标曲目
+    }
+    // 把指定曲目设为当前播放曲目
+    _activate(name) {
+      const t = this.tracks[name];
+      if (!t || !t.ready) return false;
+      const a = t.audio;
+      if (this.bgm && this.bgm !== a) {
+        try { this.bgm.pause(); this.bgm.currentTime = 0; } catch (e) {}
+      }
+      this.bgm = a;
+      a.muted = this.muted;
       this._applyVolume();
-      if (!opts.silent) this._playCurrent();
+      if (this._wantPlay && a.paused) this._playAudio(a);
+      return true;
     }
     _playCurrent() {
       this._wantPlay = true;
-      const a = this.bgm;
-      if (!a) return;
-      a.muted = this.muted;
-      this._applyVolume();
-      if (a.paused) this._playAudio(a);
+      const name = this.bgmName;
+      if (!name) return;
+      const t = this.tracks[name] || this._ensureTrack(name);
+      if (t.ready) { this._activate(name); return; }
+      // 目标未就绪：先恢复旧曲目，等目标就绪后自动切入
+      if (this.bgm && this.bgm.paused) {
+        this.bgm.muted = this.muted;
+        this._applyVolume();
+        this._playAudio(this.bgm);
+      }
     }
     _playAudio(a) {
       const p = a.play();
