@@ -267,6 +267,19 @@
       [523.25, 659.25, 783.99].forEach((f, i) =>
         this.tone(f, 0.34, { type: 'sine', vol: 0.09, delay: i * 0.07 }));
     }
+    nova() {
+      this.noise(0.55, 0.16, 520);
+      this.tone(130, 0.55, { type: 'sawtooth', to: 42, vol: 0.2 });
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+        this.tone(f, 0.4, { type: 'triangle', vol: 0.11, delay: i * 0.035 }));
+      this.noise(0.2, 0.07, 3200, 0.04);
+    }
+    warp() {
+      this.tone(987.77, 0.8, { type: 'sine', to: 196, vol: 0.15 });
+      this.tone(1318.5, 0.7, { type: 'triangle', to: 261.63, vol: 0.08, delay: 0.05 });
+      this.tone(392, 0.9, { type: 'sine', to: 82.41, vol: 0.12, delay: 0.08 });
+      this.noise(0.5, 0.05, 1100);
+    }
     dash() {
       this.noise(0.18, 0.08, 1400);
       this.tone(300, 0.16, { type: 'sine', to: 920, vol: 0.09 });

@@ -12,6 +12,7 @@
 <div id="damage-layer"></div>
 <div id="speed-fx"></div>
 <div id="hurt-vignette"></div>
+<div id="warp-vignette"></div>
 
 <!-- 加载 -->
 <div id="loading" class="overlay visible">
@@ -39,8 +40,10 @@
       <span><img class="kc" src="../assets/eggy/keys/w.png" alt="W"><img class="kc" src="../assets/eggy/keys/a.png" alt="A"><img class="kc" src="../assets/eggy/keys/s.png" alt="S"><img class="kc" src="../assets/eggy/keys/d.png" alt="D"> 移动 · 自动射击最近的敌人</span>
       <span><img class="kc kc-wide" src="../assets/eggy/keys/space.png" alt="空格"> / <img class="kc kc-wide" src="../assets/eggy/keys/shift.png" alt="Shift"> 星闪冲刺（短暂无敌） · <img class="kc" src="../assets/eggy/keys/1.png" alt="1"><img class="kc" src="../assets/eggy/keys/2.png" alt="2"><img class="kc" src="../assets/eggy/keys/3.png" alt="3"> 选择强化</span>
       <span><img class="kc kc-wide" src="../assets/eggy/keys/esc.png" alt="Esc"> / <img class="kc" src="../assets/eggy/keys/p.png" alt="P"> 暂停 · <img class="kc" src="../assets/eggy/keys/m.png" alt="M"> 音乐开关 · 每 5 波迎战暗星领主</span>
+      <span><img class="kc" src="../assets/eggy/keys/q.png" alt="Q"> 星爆新星 · <img class="kc" src="../assets/eggy/keys/e.png" alt="E"> 星域时停（主动技能，星弹越强威力越大）</span>
+      <span>鼠标移到右下角技能或顶部已选卡牌上可查看描述</span>
     </div>
-    <div class="touch-hint">左下摇杆移动 · 右下按钮星闪冲刺 · 自动射击最近的敌人<br>长按技能图标可查看技能描述</div>
+    <div class="touch-hint">左下摇杆移动 · 右下按钮冲刺 / 星爆新星 / 星域时停 · 自动射击最近的敌人<br>长按技能 / 已选卡牌 3 秒查看描述</div>
     <div class="best-line" id="title-best"></div>
     <a class="back-link" href="../index.html">← 返回游戏盒子</a>
   </div>
@@ -89,6 +92,14 @@
   <button class="dash-btn" id="touch-dash" type="button" aria-label="冲刺">
     <img src="../assets/eggy/icons/dash.png" alt="" draggable="false">
     <span id="dash-cd"></span>
+  </button>
+  <button class="dash-btn act act-nova" id="touch-nova" type="button" aria-label="星爆新星">
+    <img src="../assets/eggy/icons/blast.png" alt="" draggable="false">
+    <span id="nova-cd"></span>
+  </button>
+  <button class="dash-btn act act-warp" id="touch-warp" type="button" aria-label="星域时停">
+    <img src="../assets/eggy/icons/frost.png" alt="" draggable="false">
+    <span id="warp-cd"></span>
   </button>
 </div>
 <div class="bgm-tip" id="bgm-tip"><span class="bgm-note">♪</span><span id="bgm-tip-text">背景音乐加载中…</span></div>

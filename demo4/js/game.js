@@ -14,7 +14,7 @@
 
   // ===================== 强化池（图标来自蛋仔派对技能图标） =====================
   const UPGRADES = [
-    { id: 'liannu', name: '星弩连发', icon: 'liannu', max: 4, desc: (l) => '每次射击额外发射 +1 发星弹，形成扇形弹幕。' },
+    { id: 'liannu', name: '星弩连发', icon: 'liannu', max: 4, desc: (l) => '同时发射的星弹数量 = 星弩连发等级（' + Math.max(1, l) + ' 级 → 同时 ' + Math.max(1, l) + ' 发），每级星弹伤害 +25%，形成扇形弹幕。' },
     { id: 'orbit', name: '星环护体', icon: 'orbit', max: 4, desc: (l) => '增加 1 颗环绕星珠，持续切割碰到的敌人。' },
     { id: 'flame-armor', name: '烈焰披风', icon: 'flame-armor', max: 4, desc: (l) => '灼烧身边敌人，伤害与范围随等级提升。' },
     { id: 'thunder', name: '雷霆链', icon: 'thunder', max: 4, desc: (l) => '星弹命中时概率触发连锁闪电，弹射附近敌人。' },
@@ -63,7 +63,7 @@
   let skyU = null, hemi = null, sun = null, playerLight = null;
   let state = 'title', skinIndex = +(localStorage.getItem('skyEggySkin') || 0);
   let keys = {}, joy = { active: false, x: 0, y: 0 };
-  let isTouchDevice = false, tipAnchor = null;
+  let isTouchDevice = false, tipAnchor = null, stripAutos = [];
   let perf = 0, last = 0, elapsed = 0, score = 0, kills = 0, wave = 1, waveTimer = 0, spawnTimer = 0, eliteSpawned = false;
   let toastTimer = 0, bannerTimer = 0, bgmTipTimer = 0, shake = 0, hurtFlashT = 0;
   let pendingLevels = 0, currentChoices = [];
@@ -73,6 +73,10 @@
   let enemies = [], bolts = [], ebullets = [], pickups = [], missiles = [], meteors = [], fxLines = [], rings = [], turrets = [], orbs = [], particles = [];
   let auraMesh = null, orbTick = 0, auraTick = 0, missileTimer = 0, meteorTimer = 0, bombTimer = 0, droneTimer = 0, fireTimer = 0, regenAcc = 0;
   let killBlastCd = 0, bombDropCd = 0; // 爆裂星阵触发间隔 / 星爆拾取物掉落间隔
+  // 主动技能：星爆新星（Q）/ 星域时停（E）
+  let novaCd = 0, warpCd = 0, warpT = 0, warpMesh = null;
+  const NOVA_CD = 10, NOVA_BOLTS = 20, NOVA_MUL = 2.2, NOVA_PUSH_R = 3.8;
+  const WARP_CD = 20, WARP_DUR = 5, WARP_R = 13;
   let arenaCrystals = [], arenaRocks = [], bossRef = null;
   let dmgPool = [], dmgActive = [];
 
@@ -809,7 +813,7 @@
             damageEnemy(e, dmg, b.crit);
             if (p.fireLv > 0) { e.burnT = 2.5; e.burnDps = Math.max(e.burnDps, 6 * p.fireLv); }
             if (p.frostLv > 0) { e.slowT = 1.5; if (Math.random() < 0.3) S.frost(); }
-            if (p.thunderLv > 0 && Math.random() < 0.22 + 0.08 * p.thunderLv) chainLightning(e, dmg * 0.75);
+            if (p.thunderLv > 0 && Math.random() < 0.14 + 0.05 * p.thunderLv) chainLightning(e, dmg * 0.55);
             if (p.boltBlastR > 0) {
               spawnRing(b.x, b.z, 0x9fe8ff, 0.2, p.boltBlastR, 0.22, 0.7);
               splashDamage(b.x, b.z, p.boltBlastR, dmg * 0.6, e, true);
@@ -834,7 +838,7 @@
       halo.scale.setScalar(1.6); mesh.add(halo);
       mesh.position.set(p.x, 1.0, p.z);
       scene.add(mesh);
-      missiles.push({ mesh, x: p.x, z: p.z, target, speed: 14, life: 3.2, dmg: 20 + 8 * p.missileLv, wob: Math.random() * TAU });
+      missiles.push({ mesh, x: p.x, z: p.z, target, speed: 14, life: 3.2, dmg: 10 + 4 * p.missileLv, wob: Math.random() * TAU });
     }
     S.shoot();
   }
@@ -857,7 +861,7 @@
         if (ddx * ddx + ddz * ddz < (m.target.r + 0.5) * (m.target.r + 0.5)) boom = true;
       }
       if (boom) {
-        const rad = 1.7;
+        const rad = 1.5;
         spawnRing(m.x, m.z, 0xffb86b, 0.3, rad, 0.3, 0.85);
         spawnBurst({ x: m.x, y: 0.8, z: m.z }, [0xffc46b, 0xff7b5c], 10, { speed: 3.4, life: 0.45, size: 0.55 });
         splashDamage(m.x, m.z, rad, m.dmg, null, false);
@@ -874,12 +878,12 @@
       const t = alive[Math.floor(Math.random() * alive.length)];
       tx = t.x + (Math.random() - 0.5) * 1.6; tz = t.z + (Math.random() - 0.5) * 1.6;
     } else { tx = p.x + (Math.random() - 0.5) * 8; tz = p.z + (Math.random() - 0.5) * 8; }
-    const rad = 2.3 + 0.15 * p.meteorLv, delay = 0.8;
+    const rad = 2.0 + 0.12 * p.meteorLv, delay = 0.8;
     spawnRing(tx, tz, 0xff8a4c, 0.3, rad, delay, 0.7);
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffb05c }));
     m.position.set(tx + 2, 14, tz + 1);
     scene.add(m);
-    meteors.push({ mesh: m, x: tx, z: tz, t: 0, delay, rad, dmg: 36 + 14 * p.meteorLv });
+    meteors.push({ mesh: m, x: tx, z: tz, t: 0, delay, rad, dmg: 20 + 7 * p.meteorLv });
     S.meteor();
   }
 
@@ -914,7 +918,7 @@
     const m = new THREE.Mesh(GEO.dodeca, new THREE.MeshBasicMaterial({ color: 0xff5c8a }));
     m.scale.setScalar(0.7); m.position.set(best.x, 9, best.z);
     scene.add(m);
-    meteors.push({ mesh: m, x: best.x, z: best.z, t: 0, delay, rad, dmg: 60 + 25 * p.bombTimeLv });
+    meteors.push({ mesh: m, x: best.x, z: best.z, t: 0, delay, rad, dmg: 36 + 14 * p.bombTimeLv });
     S.pickupBomb();
   }
 
@@ -964,14 +968,14 @@
     const orbR = 3.0;
     orbTick -= dt;
     const orbHit = orbTick <= 0;
-    if (orbHit) orbTick = 0.25;
+    if (orbHit) orbTick = 0.34;
     for (const o of orbs) {
       o.a += dt * 2.5;
       const ox = p.x + Math.cos(o.a) * orbR, oz = p.z + Math.sin(o.a) * orbR;
       o.mesh.position.set(ox, 1.0 + Math.sin(t * 5 + o.a) * 0.12, oz);
       o.mesh.rotation.y += dt * 4;
       if (orbHit) {
-        const dmg = 9 + 5 * p.orbCount;
+        const dmg = 5 + 2.5 * p.orbCount;
         for (const e of enemies) {
           if (e.dead) continue;
           const dx = e.x - ox, dz = e.z - oz, rr = e.r + 0.62;
@@ -986,8 +990,8 @@
       auraMesh.material.opacity = 0.24 + Math.sin(t * 6) * 0.07;
       auraTick -= dt;
       if (auraTick <= 0) {
-        auraTick = 0.5;
-        const dmg = 6 + 3 * p.auraLv;
+        auraTick = 0.6;
+        const dmg = 4 + 2 * p.auraLv;
         for (const e of enemies) {
           if (e.dead) continue;
           const dx = e.x - p.x, dz = e.z - p.z, rr = rad + e.r;
@@ -1004,10 +1008,10 @@
       if (tu.cd <= 0) {
         const target = nearestEnemy(tx, tz, 10.5);
         if (target) {
-          tu.cd = Math.max(0.3, 0.72 - 0.08 * p.turretLv);
+          tu.cd = Math.max(0.5, 1.0 - 0.1 * p.turretLv);
           const a = Math.atan2(target.x - tx, target.z - tz);
           tu.mesh.rotation.y = a;
-          const dmg = 10 + 5 * p.turretLv;
+          const dmg = 6 + 2.5 * p.turretLv;
           const mesh = new THREE.Mesh(GEO.bolt, MAT.bolt);
           mesh.scale.setScalar(0.8);
           mesh.position.set(tx, 0.95, tz);
@@ -1148,8 +1152,8 @@
     p.maxHp = 100 + 20 * L('sword-shield') + 20 * L('heal');
     p.moveSpeed = 7.6 * (1 + 0.10 * L('swift'));
     p.fireInterval = 0.30 / (1 + 0.10 * L('swift'));
-    p.shots = 1 + L('liannu');
-    p.dmg = 12 * (1 + 0.15 * L('blast'));
+    p.shots = Math.max(1, L('liannu')); // 同时发射的星弹数 = 星弩连发等级（未强化时 1 发）
+    p.dmg = 15 * (1 + 0.20 * L('blast')) * (1 + 0.25 * L('liannu')); // 星弹为主力输出：基础 15，爆裂试炼 +20%/级，星弩连发 +25%/级
     p.crit = 0.08 + 0.12 * L('crit') + 0.08 * L('clover');
     p.critMul = 2.2 + 0.35 * L('crit');
     p.pickupR = 3.0 * (1 + 0.35 * L('lucky-bag') + 0.25 * L('star-field'));
@@ -1201,6 +1205,69 @@
     S.dash();
     $('speed-fx').classList.add('on');
     spawnBurst({ x: p.x, y: 0.5, z: p.z }, [0x8feaff, 0xffffff], 16, { speed: 5, life: 0.5, size: 0.5, up: 0.6 });
+  }
+
+  // ===== 主动技能 1：星爆新星（Q）—— 环形弹幕 + 冲击波震退 =====
+  function castNova() {
+    if (state !== 'playing' || novaCd > 0) return;
+    novaCd = NOVA_CD;
+    eggy.triggerJump(); eggy.pulseSquash(0.85);
+    const n = NOVA_BOLTS, base = Math.random() * TAU;
+    for (let k = 0; k < n; k++) {
+      const a = base + (k / n) * TAU;
+      const crit = Math.random() < p.crit + 0.15;
+      const mesh = new THREE.Mesh(GEO.bolt, crit ? MAT.boltCrit : MAT.bolt);
+      mesh.scale.setScalar(crit ? 1.65 : 1.15);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: texGlow, color: crit ? 0xffd75e : 0xffb347, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+      halo.scale.setScalar(crit ? 1.95 : 1.45);
+      mesh.add(halo);
+      mesh.position.set(p.x, 0.95, p.z);
+      scene.add(mesh);
+      const spd = p.boltSpeed * 1.05;
+      bolts.push({ mesh, x: p.x, z: p.z, vx: Math.sin(a) * spd, vz: Math.cos(a) * spd, life: 11 / spd + 0.3, dmg: p.dmg * NOVA_MUL, crit });
+    }
+    // 冲击波：震退并伤害近身敌人
+    const r2 = NOVA_PUSH_R * NOVA_PUSH_R;
+    for (const e of enemies) {
+      if (e.dead) continue;
+      const dx = e.x - p.x, dz = e.z - p.z, d2 = dx * dx + dz * dz;
+      if (d2 > (NOVA_PUSH_R + e.r) * (NOVA_PUSH_R + e.r)) continue;
+      const d = Math.sqrt(d2) || 1, push = e.isBoss ? 0.8 : 2.2;
+      e.x = clamp(e.x + (dx / d) * push, -ARENA_R + 1, ARENA_R - 1);
+      e.z = clamp(e.z + (dz / d) * push, -ARENA_R + 1, ARENA_R - 1);
+      e.group.position.set(e.x, 0, e.z);
+      damageEnemy(e, p.dmg * 1.5, false);
+    }
+    spawnRing(p.x, p.z, 0xffd166, 0.6, 4.2, 0.5, 1.15);
+    spawnRing(p.x, p.z, 0x7be7ff, 0.35, 2.6, 0.4, 0.9);
+    spawnBurst({ x: p.x, y: 0.9, z: p.z }, [0xffd166, 0xfff3c4, 0x7be7ff, 0xff9d5c], 34, { speed: 8, life: 0.7, size: 0.8, up: 1.2 });
+    shake = Math.max(shake, 0.5);
+    S.nova();
+    toast('星爆新星！', 0.9);
+  }
+
+  // ===== 主动技能 2：星域时停（E）—— 大范围减速 + 射速翻倍 =====
+  function ensureWarpMesh() {
+    if (warpMesh) return;
+    const mat = new THREE.MeshBasicMaterial({ color: 0x8f7bff, transparent: true, opacity: 0.3, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    warpMesh = new THREE.Mesh(new THREE.RingGeometry(WARP_R * 0.9, WARP_R, 72), mat);
+    warpMesh.rotation.x = -Math.PI / 2; warpMesh.position.y = 0.07; warpMesh.visible = false;
+    scene.add(warpMesh);
+  }
+  function endWarp() {
+    if (warpMesh) warpMesh.visible = false;
+    const v = $('warp-vignette'); if (v) v.classList.remove('show');
+  }
+  function castWarp() {
+    if (state !== 'playing' || warpCd > 0) return;
+    warpCd = WARP_CD; warpT = WARP_DUR;
+    ensureWarpMesh(); warpMesh.visible = true;
+    const v = $('warp-vignette'); if (v) v.classList.add('show');
+    spawnRing(p.x, p.z, 0x9d8bff, 0.6, WARP_R, 0.6, 1.0);
+    spawnBurst({ x: p.x, y: 0.8, z: p.z }, [0x9d8bff, 0x7be7ff, 0xffffff], 28, { speed: 7, life: 0.7, size: 0.7, up: 0.8 });
+    shake = Math.max(shake, 0.3);
+    S.warp();
+    toast('星域时停！射速翻倍', 1.1);
   }
 
   function hurtPlayer(dmg, sx, sz) {
@@ -1283,16 +1350,19 @@
   }
 
   function renderUpgStrip() {
-    const box = $('upg-strip'); box.innerHTML = '';
+    const box = $('upg-strip'); box.innerHTML = ''; stripAutos = [];
     const owned = UPGRADES.filter((u) => upgLv[u.id]);
-    const limit = window.innerWidth <= 620 ? 5 : 9; // 窄屏只展示 5 枚 + 「+N」，避免挤占战场视野
+    const limit = window.innerWidth <= 620 ? 8 : 10; // 窄屏最多 8 枚 + 「+N」，避免挤占战场视野
     const showCount = owned.length > limit + 1 ? limit : owned.length;
     owned.slice(0, showCount).forEach((u) => {
       const lv = upgLv[u.id];
+      const isAuto = AUTO_IDS.includes(u.id);
       const d = document.createElement('div');
-      d.className = 'upg-chip';
-      d.title = u.name + ' Lv.' + lv;
-      d.innerHTML = '<img src="' + ICON(u.icon) + '" alt=""><b>' + lv + '</b>';
+      d.className = 'upg-chip' + (isAuto ? ' auto' : '');
+      d.dataset.id = u.id;
+      d.setAttribute('aria-label', u.name + ' Lv.' + lv);
+      d.innerHTML = '<img src="' + ICON(u.icon) + '" alt="">' + (isAuto ? '<i class="upg-mask"></i>' : '') + '<b>' + lv + '</b>';
+      if (isAuto) { d._mask = d.querySelector('.upg-mask'); stripAutos.push(d); }
       attachSkillTipEvents(d, u.id);
       box.appendChild(d);
     });
@@ -1301,7 +1371,7 @@
       const more = document.createElement('div');
       more.className = 'upg-chip upg-more';
       more.textContent = '+' + rest.length;
-      more.title = '还有 ' + rest.length + ' 项强化：' + rest.map((u) => u.name + ' Lv.' + upgLv[u.id]).join('、');
+      more.setAttribute('aria-label', '还有 ' + rest.length + ' 项强化：' + rest.map((u) => u.name + ' Lv.' + upgLv[u.id]).join('、'));
       box.appendChild(more);
     }
     renderSkillBar();
@@ -1342,6 +1412,7 @@
     p.x = 0; p.z = 0; p.vx = 0; p.vz = 0; p.kx = 0; p.kz = 0; p.yaw = Math.PI;
     p.hp = 100; p.level = 1; p.xp = 0; p.xpNeed = xpNeed(1);
     p.invuln = 0; p.dashT = 0; p.dashCd = 0; p.dashHit = null;
+    novaCd = 0; warpCd = 0; warpT = 0; if (warpMesh) warpMesh.visible = false;
     recalc(); p.hp = p.maxHp;
     elapsed = 0; score = 0; kills = 0; wave = 1; waveTimer = 0; spawnTimer = 1.4; eliteSpawned = false;
     pendingLevels = 0; currentChoices = [];
@@ -1389,7 +1460,7 @@
 
   function goHome() {
     S.click(); S.duckBgm(false); S.setBgm('s1');
-    state = 'title'; clearField(); hideSkillTip();
+    state = 'title'; warpT = 0; endWarp(); clearField(); hideSkillTip();
     show('pause', false); show('result', false); show('levelup', false); show('title', true);
     $('hud').classList.remove('visible'); $('touch').classList.remove('visible');
     $('speed-fx').classList.remove('on'); $('hurt-vignette').classList.remove('show');
@@ -1415,6 +1486,7 @@
   function endGame() {
     if (state !== 'playing') return;
     state = 'result';
+    warpT = 0; endWarp();
     hideSkillTip();
     $('hud').classList.remove('visible'); $('touch').classList.remove('visible');
     $('speed-fx').classList.remove('on'); $('boss-bar').classList.remove('show');
@@ -1497,22 +1569,42 @@
     if (p.healDroneLv > 0) {
       droneTimer -= dt;
       if (droneTimer <= 0) {
-        droneTimer = Math.max(4.0, 8.5 - 1.5 * p.healDroneLv);
+        droneTimer = Math.max(6.0, 10.5 - 1.5 * p.healDroneLv);
         if (p.hp < p.maxHp) {
-          p.hp = Math.min(p.maxHp, p.hp + 20);
-          spawnDmg({ x: p.x, y: 1.9, z: p.z }, '+20', 'heal');
+          p.hp = Math.min(p.maxHp, p.hp + 14);
+          spawnDmg({ x: p.x, y: 1.9, z: p.z }, '+14', 'heal');
           spawnRing(p.x, p.z, 0x7dffb0, 0.4, 2.6, 0.45, 0.8);
           S.heal();
         }
       }
     }
 
-    // 武器计时器
-    fireTimer -= dt;
+    // 主动技能计时：星爆新星 / 星域时停
+    if (novaCd > 0) novaCd = Math.max(0, novaCd - dt);
+    if (warpCd > 0) warpCd = Math.max(0, warpCd - dt);
+    if (warpT > 0) {
+      warpT -= dt;
+      if (warpMesh) {
+        warpMesh.position.set(p.x, 0.07, p.z);
+        warpMesh.rotation.z += dt * 0.7;
+        warpMesh.material.opacity = 0.26 + Math.sin(perf * 6) * 0.1;
+      }
+      // 星域内敌人冻结减速（叠加霜冻减速与蓝光）
+      const wr2 = WARP_R * WARP_R;
+      for (const e of enemies) {
+        if (e.dead) continue;
+        const dx = e.x - p.x, dz = e.z - p.z;
+        if (dx * dx + dz * dz < wr2) e.slowT = Math.max(e.slowT, 0.25);
+      }
+      if (warpT <= 0) { warpT = 0; endWarp(); }
+    }
+
+    // 武器计时器（星域时停期间射速翻倍）
+    fireTimer -= dt * (warpT > 0 ? 2 : 1);
     if (fireTimer <= 0) { fireTimer = p.fireInterval; fireBolts(); }
-    if (p.missileLv > 0) { missileTimer -= dt; if (missileTimer <= 0) { missileTimer = Math.max(1.1, 2.6 - 0.35 * p.missileLv); launchMissiles(); } }
-    if (p.meteorLv > 0) { meteorTimer -= dt; if (meteorTimer <= 0) { meteorTimer = Math.max(1.8, 4.0 - 0.4 * p.meteorLv); castMeteor(); } }
-    if (p.bombTimeLv > 0) { bombTimer -= dt; if (bombTimer <= 0) { bombTimer = Math.max(6.0, 14 - 2.5 * p.bombTimeLv); castBomb(); } }
+    if (p.missileLv > 0) { missileTimer -= dt; if (missileTimer <= 0) { missileTimer = Math.max(1.8, 3.6 - 0.35 * p.missileLv); launchMissiles(); } }
+    if (p.meteorLv > 0) { meteorTimer -= dt; if (meteorTimer <= 0) { meteorTimer = Math.max(2.8, 5.2 - 0.4 * p.meteorLv); castMeteor(); } }
+    if (p.bombTimeLv > 0) { bombTimer -= dt; if (bombTimer <= 0) { bombTimer = Math.max(9.0, 16 - 2.5 * p.bombTimeLv); castBomb(); } }
 
     // 波次生成与结束
     if (enemies.length < 88) spawnTick(dt);
@@ -1568,9 +1660,10 @@
           spawnBurst({ x: e.x, y: 0.9, z: e.z }, 0xff8a4c, 1, { speed: 0.8, life: 0.35, size: 0.4, up: 1 });
         }
       }
-      const slowMul = e.slowT > 0 ? 0.62 : 1;
       const dx = p.x - e.x, dz = p.z - e.z;
       const dist = Math.hypot(dx, dz) || 1;
+      const inWarp = warpT > 0 && dx * dx + dz * dz < WARP_R * WARP_R;
+      const slowMul = (e.slowT > 0 ? 0.62 : 1) * (inWarp ? 0.25 : 1);
       const ux = dx / dist, uz = dz / dist;
 
       if (e.isBoss) {
@@ -1799,12 +1892,22 @@
       $('boss-fill').style.width = (clamp(b.hp / b.maxHp, 0, 1) * 100).toFixed(1) + '%';
       $('boss-hp-text').textContent = Math.max(0, Math.ceil(b.hp)) + ' / ' + Math.round(b.maxHp);
     } else bb.classList.remove('show');
-    // 移动端冲刺冷却
+    // 移动端冲刺与主动技能冷却
     const db = $('touch-dash'), cdEl = $('dash-cd');
     if (db) {
       if (p.dashCd > 0) { db.classList.add('cooling'); cdEl.textContent = p.dashCd.toFixed(1); }
       else { db.classList.remove('cooling'); cdEl.textContent = ''; }
     }
+    const syncAct = (id, cd, tipId, active) => {
+      const b = $(id); if (!b) return;
+      const c = $(tipId);
+      b.classList.toggle('active', !!active);
+      if (active) { b.classList.add('cooling'); c.textContent = cd.toFixed(1); }
+      else if (cd > 0) { b.classList.add('cooling'); c.textContent = cd >= 10 ? Math.ceil(cd) : cd.toFixed(1); }
+      else { b.classList.remove('cooling'); c.textContent = ''; }
+    };
+    syncAct('touch-nova', novaCd, 'nova-cd', false);
+    syncAct('touch-warp', warpT > 0 ? warpT : warpCd, 'warp-cd', warpT > 0);
   }
 
   // ===================== 飘字 =====================
@@ -1979,22 +2082,24 @@
   }
 
   // ===================== 技能栏（右下角技能图标 + 冷却 + 悬停/长按描述） =====================
-  const SKILL_SLOTS = [
+  // 右下角技能栏：主动技能（按键提示 + 名称 + 冷却）
+  const ACTIVE_SLOTS = [
     { id: 'dash', key: 'space', name: '星闪冲刺' },
-    { id: 'bomb-time', auto: true, name: '暗星炸弹' },
-    { id: 'meteor', auto: true, name: '天降陨石' },
-    { id: 'missile', auto: true, name: '追踪飞弹' },
-    { id: 'heal-drone', auto: true, name: '治疗无人机' },
-    { id: 'turret', auto: true, name: '极光炮塔' },
+    { id: 'nova', key: 'q', name: '星爆新星', icon: 'blast', active: true },
+    { id: 'warp', key: 'e', name: '星域时停', icon: 'frost', active: true },
   ];
+  // 自动技能：与已选卡牌一起显示在顶部条（带冷却遮罩）
+  const AUTO_IDS = ['bomb-time', 'meteor', 'missile', 'heal-drone', 'turret'];
   function skillCdInfo(id) {
     if (id === 'dash') return { cd: p.dashCd, max: p.dashCdMax };
-    if (id === 'bomb-time') return { cd: bombTimer, max: Math.max(6.0, 14 - 2.5 * p.bombTimeLv) };
-    if (id === 'meteor') return { cd: meteorTimer, max: Math.max(1.8, 4.0 - 0.4 * p.meteorLv) };
-    if (id === 'missile') return { cd: missileTimer, max: Math.max(1.1, 2.6 - 0.35 * p.missileLv) };
-    if (id === 'heal-drone') return { cd: droneTimer, max: Math.max(4.0, 8.5 - 1.5 * p.healDroneLv) };
+    if (id === 'nova') return { cd: novaCd, max: NOVA_CD };
+    if (id === 'warp') return warpT > 0 ? { cd: warpT, max: WARP_DUR, active: true } : { cd: warpCd, max: WARP_CD };
+    if (id === 'bomb-time') return { cd: bombTimer, max: Math.max(9.0, 16 - 2.5 * p.bombTimeLv) };
+    if (id === 'meteor') return { cd: meteorTimer, max: Math.max(2.8, 5.2 - 0.4 * p.meteorLv) };
+    if (id === 'missile') return { cd: missileTimer, max: Math.max(1.8, 3.6 - 0.35 * p.missileLv) };
+    if (id === 'heal-drone') return { cd: droneTimer, max: Math.max(6.0, 10.5 - 1.5 * p.healDroneLv) };
     if (id === 'turret') {
-      const m = Math.max(0.3, 0.72 - 0.08 * p.turretLv);
+      const m = Math.max(0.5, 1.0 - 0.1 * p.turretLv);
       let cd = 0;
       for (const tu of turrets) if (tu.cd > cd) cd = tu.cd;
       return { cd, max: m };
@@ -2002,6 +2107,12 @@
     return { cd: 0, max: 1 };
   }
   function skillTipData(id) {
+    if (id === 'nova') {
+      return { name: '星爆新星', lv: 0, desc: '主动技能（Q）：以蛋仔为中心向四周喷射 ' + NOVA_BOLTS + ' 发星弹，每发造成 ' + NOVA_MUL + ' 倍星弹伤害，并震退、灼伤近身敌人（' + (1.5) + ' 倍星弹伤害）。冷却 ' + NOVA_CD + ' 秒，星弹伤害越高新星越强。' };
+    }
+    if (id === 'warp') {
+      return { name: '星域时停', lv: 0, desc: '主动技能（E）：展开 ' + WARP_DUR + ' 秒星域，范围内敌人减速约 85%，蛋仔射速翻倍。冷却 ' + WARP_CD + ' 秒，是爆发输出的核心。' };
+    }
     if (id === 'dash') {
       const lv = upgLv.dash || 0;
       const def = UPGRADES.find((u) => u.id === 'dash');
@@ -2012,6 +2123,7 @@
     const def = UPGRADES.find((u) => u.id === id);
     const lv = upgLv[id] || 0;
     if (!def) return { name: id, lv, desc: '' };
+    if (!AUTO_IDS.includes(id)) return { name: def.name, lv, desc: def.desc(Math.max(1, lv)) }; // 被动卡牌（如星弩连发）不写冷却
     const info = skillCdInfo(id);
     return { name: def.name, lv, desc: '自动释放，冷却约 ' + info.max.toFixed(1) + ' 秒。' + def.desc(Math.max(1, lv)) };
   }
@@ -2037,7 +2149,8 @@
     if (el) el.classList.remove('show');
     tipAnchor = null;
   }
-  // 鼠标移入显示；触屏长按（约 0.42s）显示，松手取消
+  // 鼠标移入显示；触屏长按 3 秒显示描述，松开取消（自动技能与选择的卡牌通用）
+  const LONGPRESS_MS = 3000, TIP_SHOW_MS = 3000;
   function attachSkillTipEvents(el, id) {
     el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') showSkillTip(el, id); });
     el.addEventListener('pointerleave', (e) => {
@@ -2049,8 +2162,8 @@
       clearTimeout(lp); clearTimeout(hideT);
       lp = setTimeout(() => {
         showSkillTip(el, id);
-        hideT = setTimeout(hideSkillTip, 2600);
-      }, 420);
+        hideT = setTimeout(hideSkillTip, TIP_SHOW_MS);
+      }, LONGPRESS_MS);
     });
     const cancel = () => { if (lp) { clearTimeout(lp); lp = 0; } };
     el.addEventListener('pointerup', cancel);
@@ -2061,7 +2174,7 @@
   function renderSkillBar() {
     const box = $('skill-bar');
     if (!box) return;
-    const visible = SKILL_SLOTS.filter((s) => s.id === 'dash' || (upgLv[s.id] || 0) > 0);
+    const visible = ACTIVE_SLOTS;
     const keep = new Set(visible.map((s) => s.id));
     [...box.children].forEach((c) => {
       if (!keep.has(c.dataset.id)) { if (tipAnchor === c) hideSkillTip(); box.removeChild(c); }
@@ -2070,12 +2183,12 @@
       let el = [...box.children].find((c) => c.dataset.id === s.id);
       if (!el) {
         const def = UPGRADES.find((u) => u.id === s.id);
-        const icon = def ? def.icon : s.id;
+        const icon = s.icon || (def ? def.icon : s.id);
         el = document.createElement('div');
         el.className = 'skill-slot';
         el.dataset.id = s.id;
         el.innerHTML =
-          (s.key ? '<span class="skill-key"><img src="' + KEYIMG(s.key) + '" alt="空格" draggable="false"></span>'
+          (s.key ? '<span class="skill-key"><img src="' + KEYIMG(s.key) + '" alt="按键" draggable="false"></span>'
                  : '<span class="skill-key auto">自动</span>') +
           '<div class="skill-orb"><img src="' + ICON(icon) + '" alt="" draggable="false"><i class="skill-mask"></i><span class="skill-cd"></span></div>' +
           '<div class="skill-name">' + s.name + '</div>';
@@ -2089,15 +2202,25 @@
   }
   function updateSkillBar() {
     const box = $('skill-bar');
-    if (!box || !box.children.length) return;
-    for (const el of box.children) {
-      if (!el._mask) continue;
+    if (box && box.children.length) {
+      for (const el of box.children) {
+        if (!el._mask) continue;
+        const info = skillCdInfo(el.dataset.id);
+        const frac = clamp(info.cd / Math.max(0.01, info.max), 0, 1);
+        el._mask.style.setProperty('--a', (frac * 360).toFixed(0) + 'deg');
+        el.classList.toggle('active', !!info.active);
+        let txt = '';
+        if (info.cd > 0.04 && info.max >= 1.2) txt = info.cd >= 1 ? String(Math.ceil(info.cd)) : info.cd.toFixed(1);
+        if (el._cd.textContent !== txt) el._cd.textContent = txt;
+      }
+    }
+    // 顶部条中的自动技能：冷却遮罩
+    for (const el of stripAutos) {
+      if (!el._mask || !el.isConnected) continue;
       const info = skillCdInfo(el.dataset.id);
       const frac = clamp(info.cd / Math.max(0.01, info.max), 0, 1);
       el._mask.style.setProperty('--a', (frac * 360).toFixed(0) + 'deg');
-      let txt = '';
-      if (info.cd > 0.04 && info.max >= 1.2) txt = info.cd >= 1 ? String(Math.ceil(info.cd)) : info.cd.toFixed(1);
-      if (el._cd.textContent !== txt) el._cd.textContent = txt;
+      el.classList.toggle('cooling', info.cd > 0.05);
     }
   }
 
@@ -2172,6 +2295,10 @@
       if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         if (state === 'playing' && !e.repeat) tryDash();
       }
+      if (state === 'playing' && !e.repeat) {
+        if (e.code === 'KeyQ') castNova();
+        else if (e.code === 'KeyE') castWarp();
+      }
       if (state === 'levelup' && !e.repeat) {
         if (e.code === 'Digit1' || e.code === 'Numpad1') chooseUpgrade(0);
         else if (e.code === 'Digit2' || e.code === 'Numpad2') chooseUpgrade(1);
@@ -2224,13 +2351,31 @@
       if (e.pointerType === 'mouse') return;
       clearTimeout(dashLp); clearTimeout(dashHide);
       dashLp = setTimeout(() => {
-        if (state === 'playing') { showSkillTip(dashBtn, 'dash'); dashHide = setTimeout(hideSkillTip, 2600); }
-      }, 430);
+        if (state === 'playing') { showSkillTip(dashBtn, 'dash'); dashHide = setTimeout(hideSkillTip, TIP_SHOW_MS); }
+      }, LONGPRESS_MS);
     });
     const cancelDashLp = () => { if (dashLp) { clearTimeout(dashLp); dashLp = 0; } };
     dashBtn.addEventListener('pointerup', cancelDashLp);
     dashBtn.addEventListener('pointercancel', cancelDashLp);
     dashBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+    // 主动技能触屏按钮：点按释放，长按 3 秒看描述
+    const bindAct = (id, cast, tipId) => {
+      const b = $(id); if (!b) return;
+      let lp = 0, hide = 0;
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); S.unlock(); cast();
+        if (e.pointerType === 'mouse') return;
+        clearTimeout(lp); clearTimeout(hide);
+        lp = setTimeout(() => { showSkillTip(b, tipId); hide = setTimeout(hideSkillTip, TIP_SHOW_MS); }, LONGPRESS_MS);
+      });
+      const cancel = () => { if (lp) { clearTimeout(lp); lp = 0; } };
+      b.addEventListener('pointerup', cancel);
+      b.addEventListener('pointercancel', cancel);
+      b.addEventListener('pointerleave', cancel);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+    };
+    bindAct('touch-nova', castNova, 'nova');
+    bindAct('touch-warp', castWarp, 'warp');
     // 首次交互解锁 BGM
     const firstUnlock = () => { S.unlock(); window.removeEventListener('pointerdown', firstUnlock); window.removeEventListener('keydown', firstUnlock); };
     window.addEventListener('pointerdown', firstUnlock);
@@ -2251,7 +2396,9 @@
         recalc(); rebuildOrbs(); renderUpgStrip(); return true;
       },
       ids: () => UPGRADES.map((u) => u.id),
-      tip: (id) => skillTipData(id),
+      tip: (id) => skillTipData(id), shots: () => p.shots,
+      nova: castNova, warp: castWarp,
+      actives: () => ({ novaCd, warpCd, warpT, shots: p.shots, dmg: p.dmg, fireInterval: p.fireInterval }),
       slots: () => [...$('skill-bar').children].map((c) => c.dataset.id),
       snapshot: () => ({
         state, wave, kills, score, level: p.level, xp: p.xp, xpNeed: p.xpNeed, hp: p.hp, maxHp: p.maxHp,
