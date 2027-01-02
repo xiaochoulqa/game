@@ -26,7 +26,7 @@
     { id: 'meteor', name: '天降陨石', icon: 'meteor', max: 4, desc: (l) => '定期召唤陨石轰击敌群，造成范围伤害。' },
     { id: 'blast-matrix', name: '爆裂星阵', icon: 'blast-matrix', max: 4, desc: (l) => '击败敌人时引发小范围星爆（有短暂触发间隔），波及周围敌人。' },
     { id: 'frost', name: '霜冻星环', icon: 'frost', max: 4, desc: (l) => '星弹减速敌人，并对减速目标造成额外伤害。' },
-    { id: 'blood', name: '嗜血星刃', icon: 'blood', max: 4, desc: (l) => '击败敌人有概率回复生命。' },
+    { id: 'blood', name: '嗜血星刃', icon: 'blood', max: 4, desc: (l) => '击败敌人有 5% 概率回复 ' + (5 + 5 * l) + ' 点生命（概率固定 5%，升级只提升回复量）。' },
     { id: 'lucky-bag', name: '百宝福袋', icon: 'lucky-bag', max: 4, desc: (l) => '拾取范围 +35%，掉落率 +12%。' },
     { id: 'turret', name: '极光炮塔', icon: 'turret', max: 3, desc: (l) => '召唤环绕的极光炮塔，自动射击最近的敌人。' },
     { id: 'sword-shield', name: '守护剑阵', icon: 'sword-shield', max: 3, desc: (l) => '生命上限 +20，受到的伤害降低 10%。' },
@@ -35,8 +35,14 @@
     { id: 'blast', name: '爆裂试炼', icon: 'blast', max: 4, desc: (l) => '星弹命中时爆炸，范围与伤害提升。' },
     { id: 'dash', name: '急速突击', icon: 'dash', max: 3, desc: (l) => '冲刺冷却 -20%，冲刺路径造成伤害。' },
     { id: 'fire', name: '火焰弹', icon: 'fire', max: 4, desc: (l) => '星弹点燃敌人，持续灼烧 2.5 秒。' },
-    { id: 'heal-drone', name: '治疗无人机', icon: 'heal-drone', max: 3, desc: (l) => '定期释放治疗波，回复 20 点生命。' },
+    { id: 'heal-drone', name: '治疗无人机', icon: 'heal-drone', max: 3, desc: (l) => '定期释放治疗波，回复 ' + (14 + 4 * (l - 1)) + ' 点生命（冷却随等级缩短）。' },
     { id: 'bomb-time', name: '暗星炸弹', icon: 'bomb-time', max: 3, desc: (l) => '定期在敌群最密集处引爆大范围炸弹。' },
+    // ===== 围绕主动技能的强化 =====
+    { id: 'nova-core', name: '新星核心', icon: 'blast-near', max: 3, desc: (l) => '星爆新星额外发射 +6 发星弹（共 ' + (20 + 6 * l) + ' 发），新星伤害倍率 +0.35（共 ' + (2.2 + 0.35 * l).toFixed(2) + ' 倍）。' },
+    { id: 'nova-surge', name: '新星奔涌', icon: 'blast', max: 3, desc: (l) => '星爆新星冷却 -1.5 秒（' + Math.max(5, 10 - 1.5 * l).toFixed(1) + ' 秒），冲击波范围 +0.6。' },
+    { id: 'warp-time', name: '时空延展', icon: 'frost', max: 3, desc: (l) => '星域时停持续 +1 秒（' + (5 + l) + ' 秒），冷却 -2 秒（' + Math.max(12, 20 - 2 * l) + ' 秒）。' },
+    { id: 'warp-field', name: '星域扩张', icon: 'star-field', max: 3, desc: (l) => '星域半径 +1.2（最大覆盖全场），域内敌人减速更强，且受到的伤害 +' + (12 * l) + '%。' },
+    { id: 'dash-star', name: '星闪余辉', icon: 'dash', max: 3, desc: (l) => '星闪冲刺结束时向四周迸发 ' + (2 + 4 * l) + ' 发星弹（每发 0.9 倍星弹伤害）。' },
   ];
   const UPG_BY_ID = {};
   UPGRADES.forEach((u) => { UPG_BY_ID[u.id] = u; });
@@ -89,6 +95,8 @@
     moveSpeed: 7.6, fireInterval: 0.3, shots: 1, dmg: 12, crit: 0.08, critMul: 2.2, pickupR: 3.0, xpMul: 1, dropMul: 1,
     range: 12, boltSpeed: 20, dr: 0, regen: 0, orbCount: 0, auraLv: 0, thunderLv: 0, missileLv: 0, meteorLv: 0,
     killBlastLv: 0, frostLv: 0, bloodLv: 0, turretLv: 0, boltBlastR: 0, fireLv: 0, healDroneLv: 0, bombTimeLv: 0,
+    novaBolts: 20, novaMul: 2.2, novaPushR: 3.8, novaCdMax: 10, warpDur: 5, warpCdMax: 20, warpR: 13, warpSlow: 0.25,
+    warpBonus: 0, dashStar: 0, bloodHeal: 0,
   };
 
   function xpNeed(lv) { return Math.floor(8 + lv * 4 + lv * lv * 0.55); }
@@ -610,6 +618,10 @@
 
   function damageEnemy(e, dmg, crit, silent) {
     if (e.dead) return;
+    if (p.warpBonus > 0 && warpT > 0) {
+      const dx = e.x - p.x, dz = e.z - p.z;
+      if (dx * dx + dz * dz < p.warpR * p.warpR) dmg *= 1 + p.warpBonus;
+    }
     e.hp -= dmg;
     e.flash = 1;
     if (!silent) {
@@ -660,9 +672,10 @@
       splashDamage(e.x, e.z, rad, dmg, e);
     }
     // 嗜血星刃：击杀回血
-    if (p.bloodLv > 0 && p.hp < p.maxHp && Math.random() < 0.14 + 0.06 * p.bloodLv) {
-      p.hp = Math.min(p.maxHp, p.hp + 14);
-      spawnDmg({ x: p.x, y: 1.8, z: p.z }, '+14', 'heal');
+    if (p.bloodLv > 0 && p.hp < p.maxHp && Math.random() < 0.05) {
+      const heal = p.bloodHeal || (5 + 5 * p.bloodLv);
+      p.hp = Math.min(p.maxHp, p.hp + heal);
+      spawnDmg({ x: p.x, y: 1.8, z: p.z }, '+' + heal, 'heal');
     }
   }
 
@@ -1178,6 +1191,18 @@
     p.fireLv = L('fire');
     p.healDroneLv = L('heal-drone');
     p.bombTimeLv = L('bomb-time');
+    // 主动技能强化
+    p.novaBolts = NOVA_BOLTS + 6 * L('nova-core');
+    p.novaMul = NOVA_MUL + 0.35 * L('nova-core');
+    p.novaPushR = NOVA_PUSH_R + 0.6 * L('nova-surge');
+    p.novaCdMax = Math.max(5, NOVA_CD - 1.5 * L('nova-surge'));
+    p.warpDur = WARP_DUR + 1.0 * L('warp-time');
+    p.warpCdMax = Math.max(12, WARP_CD - 2.0 * L('warp-time'));
+    p.warpR = WARP_R + 1.2 * L('warp-field');
+    p.warpSlow = Math.max(0.08, 0.25 - 0.05 * L('warp-field'));
+    p.warpBonus = 0.12 * L('warp-field');
+    p.dashStar = L('dash-star');
+    p.bloodHeal = 5 + 5 * L('blood');
   }
 
   function getInput() {
@@ -1190,6 +1215,22 @@
     const l = Math.hypot(ix, iz);
     if (l > 1) { ix /= l; iz /= l; }
     return { x: ix, z: iz, len: Math.min(1, l) };
+  }
+
+  function dashStarBurst() {
+    if (p.dashStar <= 0) return;
+    const n = 2 + 4 * p.dashStar, base = Math.random() * TAU, spd = p.boltSpeed;
+    for (let k = 0; k < n; k++) {
+      const a = base + (k / n) * TAU;
+      const crit = Math.random() < p.crit;
+      const mesh = new THREE.Mesh(GEO.bolt, crit ? MAT.boltCrit : MAT.bolt);
+      mesh.scale.setScalar(crit ? 1.5 : 1.05);
+      mesh.position.set(p.x, 0.95, p.z);
+      scene.add(mesh);
+      bolts.push({ mesh, x: p.x, z: p.z, vx: Math.sin(a) * spd, vz: Math.cos(a) * spd, life: 9 / spd + 0.25, dmg: p.dmg * 0.9, crit });
+    }
+    spawnRing(p.x, p.z, 0x8feaff, 0.3, 2.4, 0.32, 0.8);
+    spawnBurst({ x: p.x, y: 0.7, z: p.z }, [0x8feaff, 0xffd166, 0xffffff], 12, { speed: 6, life: 0.45, size: 0.5, up: 0.6 });
   }
 
   function tryDash() {
@@ -1210,9 +1251,9 @@
   // ===== 主动技能 1：星爆新星（Q）—— 环形弹幕 + 冲击波震退 =====
   function castNova() {
     if (state !== 'playing' || novaCd > 0) return;
-    novaCd = NOVA_CD;
+    novaCd = p.novaCdMax;
     eggy.triggerJump(); eggy.pulseSquash(0.85);
-    const n = NOVA_BOLTS, base = Math.random() * TAU;
+    const n = p.novaBolts, novaMul = p.novaMul, pushR = p.novaPushR, base = Math.random() * TAU;
     for (let k = 0; k < n; k++) {
       const a = base + (k / n) * TAU;
       const crit = Math.random() < p.crit + 0.15;
@@ -1224,21 +1265,20 @@
       mesh.position.set(p.x, 0.95, p.z);
       scene.add(mesh);
       const spd = p.boltSpeed * 1.05;
-      bolts.push({ mesh, x: p.x, z: p.z, vx: Math.sin(a) * spd, vz: Math.cos(a) * spd, life: 11 / spd + 0.3, dmg: p.dmg * NOVA_MUL, crit });
+      bolts.push({ mesh, x: p.x, z: p.z, vx: Math.sin(a) * spd, vz: Math.cos(a) * spd, life: 11 / spd + 0.3, dmg: p.dmg * novaMul, crit });
     }
     // 冲击波：震退并伤害近身敌人
-    const r2 = NOVA_PUSH_R * NOVA_PUSH_R;
     for (const e of enemies) {
       if (e.dead) continue;
       const dx = e.x - p.x, dz = e.z - p.z, d2 = dx * dx + dz * dz;
-      if (d2 > (NOVA_PUSH_R + e.r) * (NOVA_PUSH_R + e.r)) continue;
+      if (d2 > (pushR + e.r) * (pushR + e.r)) continue;
       const d = Math.sqrt(d2) || 1, push = e.isBoss ? 0.8 : 2.2;
       e.x = clamp(e.x + (dx / d) * push, -ARENA_R + 1, ARENA_R - 1);
       e.z = clamp(e.z + (dz / d) * push, -ARENA_R + 1, ARENA_R - 1);
       e.group.position.set(e.x, 0, e.z);
       damageEnemy(e, p.dmg * 1.5, false);
     }
-    spawnRing(p.x, p.z, 0xffd166, 0.6, 4.2, 0.5, 1.15);
+    spawnRing(p.x, p.z, 0xffd166, 0.6, pushR + 0.4, 0.5, 1.15);
     spawnRing(p.x, p.z, 0x7be7ff, 0.35, 2.6, 0.4, 0.9);
     spawnBurst({ x: p.x, y: 0.9, z: p.z }, [0xffd166, 0xfff3c4, 0x7be7ff, 0xff9d5c], 34, { speed: 8, life: 0.7, size: 0.8, up: 1.2 });
     shake = Math.max(shake, 0.5);
@@ -1254,16 +1294,21 @@
     warpMesh.rotation.x = -Math.PI / 2; warpMesh.position.y = 0.07; warpMesh.visible = false;
     scene.add(warpMesh);
   }
+  function sizeWarpMesh() {
+    if (!warpMesh) return;
+    const k = p.warpR / WARP_R;
+    warpMesh.scale.set(k, k, 1);
+  }
   function endWarp() {
     if (warpMesh) warpMesh.visible = false;
     const v = $('warp-vignette'); if (v) v.classList.remove('show');
   }
   function castWarp() {
     if (state !== 'playing' || warpCd > 0) return;
-    warpCd = WARP_CD; warpT = WARP_DUR;
-    ensureWarpMesh(); warpMesh.visible = true;
+    warpCd = p.warpCdMax; warpT = p.warpDur;
+    ensureWarpMesh(); sizeWarpMesh(); warpMesh.visible = true;
     const v = $('warp-vignette'); if (v) v.classList.add('show');
-    spawnRing(p.x, p.z, 0x9d8bff, 0.6, WARP_R, 0.6, 1.0);
+    spawnRing(p.x, p.z, 0x9d8bff, 0.6, p.warpR, 0.6, 1.0);
     spawnBurst({ x: p.x, y: 0.8, z: p.z }, [0x9d8bff, 0x7be7ff, 0xffffff], 28, { speed: 7, life: 0.7, size: 0.7, up: 0.8 });
     shake = Math.max(shake, 0.3);
     S.warp();
@@ -1326,7 +1371,7 @@
     });
     $('lv-title').textContent = 'Lv.' + p.level + ' 星能觉醒 · 选择一项强化';
     show('levelup', true);
-    S.levelUp(); S.duckBgm(true);
+    S.levelUp(); // 选卡期间 BGM 继续正常播放，不停不压低
     $('speed-fx').classList.remove('on');
   }
 
@@ -1344,7 +1389,6 @@
     toast(u.name + ' Lv.' + upgLv[u.id] + '！', 1.3, ICON(u.icon));
     show('levelup', false);
     if (pendingLevels > 0) { openLevelUp(); return; }
-    S.duckBgm(false);
     state = 'playing';
     last = performance.now();
   }
@@ -1541,7 +1585,7 @@
         }
       }
       if (Math.random() < dt * 40) spawnBurst({ x: p.x, y: 0.5, z: p.z }, 0x8feaff, 1, { speed: 1.2, life: 0.3, size: 0.45, up: 0.2 });
-      if (p.dashT <= 0) $('speed-fx').classList.remove('on');
+      if (p.dashT <= 0) { $('speed-fx').classList.remove('on'); dashStarBurst(); }
     } else {
       const sp = p.moveSpeed;
       const ax = inp.x * sp, az = inp.z * sp;
@@ -1585,16 +1629,17 @@
     if (warpT > 0) {
       warpT -= dt;
       if (warpMesh) {
+        sizeWarpMesh();
         warpMesh.position.set(p.x, 0.07, p.z);
         warpMesh.rotation.z += dt * 0.7;
         warpMesh.material.opacity = 0.26 + Math.sin(perf * 6) * 0.1;
       }
       // 星域内敌人冻结减速（叠加霜冻减速与蓝光）
-      const wr2 = WARP_R * WARP_R;
+      const wr2 = p.warpR * p.warpR;
       for (const e of enemies) {
         if (e.dead) continue;
         const dx = e.x - p.x, dz = e.z - p.z;
-        if (dx * dx + dz * dz < wr2) e.slowT = Math.max(e.slowT, 0.25);
+        if (dx * dx + dz * dz < wr2) e.slowT = Math.max(e.slowT, p.warpSlow);
       }
       if (warpT <= 0) { warpT = 0; endWarp(); }
     }
@@ -1662,8 +1707,8 @@
       }
       const dx = p.x - e.x, dz = p.z - e.z;
       const dist = Math.hypot(dx, dz) || 1;
-      const inWarp = warpT > 0 && dx * dx + dz * dz < WARP_R * WARP_R;
-      const slowMul = (e.slowT > 0 ? 0.62 : 1) * (inWarp ? 0.25 : 1);
+      const inWarp = warpT > 0 && dx * dx + dz * dz < p.warpR * p.warpR;
+      const slowMul = (e.slowT > 0 ? 0.62 : 1) * (inWarp ? p.warpSlow : 1);
       const ux = dx / dist, uz = dz / dist;
 
       if (e.isBoss) {
@@ -1963,9 +2008,7 @@
     let tx, ty, tz, lx, ly, lz;
     if (state === 'title') {
       const a = perf * 0.14;
-      const asp = camera.aspect || 1;
-      const kt = asp < 1 ? Math.min(1.85, 1 / Math.max(0.4, asp)) : 1;
-      tx = Math.sin(a) * 15.5 * kt; ty = 10.5 * kt; tz = Math.cos(a) * 15.5 * kt;
+      tx = Math.sin(a) * 15.5; ty = 10.5; tz = Math.cos(a) * 15.5;
       lx = 0; ly = 1.2; lz = 0;
       camera.position.lerp(_v.set(tx, ty, tz), 1 - Math.exp(-2.2 * dt));
       camera.lookAt(lx, ly, lz);
@@ -2048,12 +2091,12 @@
     if (!camera) return;
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     camera.aspect = aspect;
-    camera.fov = aspect < 1.0 ? 56 : 48; // 竖屏加大垂直视野，横向才看得到竞技场
+    camera.fov = 48; // 取景范围与原版一致
     camera.updateProjectionMatrix();
   }
   function viewScale() {
     const asp = camera && camera.aspect ? camera.aspect : (window.innerWidth / Math.max(1, window.innerHeight));
-    return asp < 1.05 ? Math.min(2.1, 1.05 / Math.max(0.4, asp)) : 1;
+    return 1; // 取景范围与原版一致，不再按竖屏拉远镜头
   }
 
   // ===================== 技能图标预取（开局后分帧加载，选技能立即可见） =====================
@@ -2092,8 +2135,8 @@
   const AUTO_IDS = ['bomb-time', 'meteor', 'missile', 'heal-drone', 'turret'];
   function skillCdInfo(id) {
     if (id === 'dash') return { cd: p.dashCd, max: p.dashCdMax };
-    if (id === 'nova') return { cd: novaCd, max: NOVA_CD };
-    if (id === 'warp') return warpT > 0 ? { cd: warpT, max: WARP_DUR, active: true } : { cd: warpCd, max: WARP_CD };
+    if (id === 'nova') return { cd: novaCd, max: p.novaCdMax };
+    if (id === 'warp') return warpT > 0 ? { cd: warpT, max: p.warpDur, active: true } : { cd: warpCd, max: p.warpCdMax };
     if (id === 'bomb-time') return { cd: bombTimer, max: Math.max(9.0, 16 - 2.5 * p.bombTimeLv) };
     if (id === 'meteor') return { cd: meteorTimer, max: Math.max(2.8, 5.2 - 0.4 * p.meteorLv) };
     if (id === 'missile') return { cd: missileTimer, max: Math.max(1.8, 3.6 - 0.35 * p.missileLv) };
@@ -2108,10 +2151,10 @@
   }
   function skillTipData(id) {
     if (id === 'nova') {
-      return { name: '星爆新星', lv: 0, desc: '主动技能（Q）：以蛋仔为中心向四周喷射 ' + NOVA_BOLTS + ' 发星弹，每发造成 ' + NOVA_MUL + ' 倍星弹伤害，并震退、灼伤近身敌人（' + (1.5) + ' 倍星弹伤害）。冷却 ' + NOVA_CD + ' 秒，星弹伤害越高新星越强。' };
+      return { name: '星爆新星', lv: 0, desc: '主动技能（Q）：以蛋仔为中心向四周喷射 ' + p.novaBolts + ' 发星弹，每发造成 ' + p.novaMul.toFixed(2) + ' 倍星弹伤害，并震退、灼伤近身敌人（1.5 倍星弹伤害）。当前冷却 ' + p.novaCdMax.toFixed(1) + ' 秒。可强化：新星核心（弹数/倍率）、新星奔涌（冷却/冲击波）。' };
     }
     if (id === 'warp') {
-      return { name: '星域时停', lv: 0, desc: '主动技能（E）：展开 ' + WARP_DUR + ' 秒星域，范围内敌人减速约 85%，蛋仔射速翻倍。冷却 ' + WARP_CD + ' 秒，是爆发输出的核心。' };
+      return { name: '星域时停', lv: 0, desc: '主动技能（E）：展开 ' + p.warpDur.toFixed(1) + ' 秒星域（半径 ' + p.warpR.toFixed(1) + '），范围内敌人减速约 ' + Math.round((1 - p.warpSlow) * 100) + '%，蛋仔射速翻倍。当前冷却 ' + p.warpCdMax.toFixed(1) + ' 秒。可强化：时空延展（时长/冷却）、星域扩张（范围/减速/易伤）。' };
     }
     if (id === 'dash') {
       const lv = upgLv.dash || 0;
@@ -2149,8 +2192,8 @@
     if (el) el.classList.remove('show');
     tipAnchor = null;
   }
-  // 鼠标移入显示；触屏长按 3 秒显示描述，松开取消（自动技能与选择的卡牌通用）
-  const LONGPRESS_MS = 3000, TIP_SHOW_MS = 3000;
+  // 鼠标移入显示；触屏长按 1.5 秒显示描述，松开取消（自动技能、已选卡牌、主动技能通用）
+  const LONGPRESS_MS = 1500, TIP_SHOW_MS = 3000;
   function attachSkillTipEvents(el, id) {
     el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') showSkillTip(el, id); });
     el.addEventListener('pointerleave', (e) => {

@@ -55,7 +55,7 @@
       const audio = new Audio();
       audio.preload = 'auto';
       audio.loop = name !== 'out';
-      audio.volume = 0.5;
+      audio.volume = 0.24; // BGM 压低，避免盖住音效
       audio.muted = this.muted;
       const t = { audio, state: 'loading', ready: false, retries };
       this.tracks[name] = t;
@@ -112,7 +112,7 @@
         if (AC) {
           this.ctx = new AC();
           this.master = this.ctx.createGain();
-          this.master.gain.value = 0.55;
+          this.master.gain.value = 0.78;
           this.master.connect(this.ctx.destination);
         }
       }
@@ -166,7 +166,7 @@
       if (p && p.catch) p.catch(() => {});
     }
     _applyVolume() {
-      const vol = 0.5 * (this.bgmDuck ? 0.3 : 1);
+      const vol = 0.24 * (this.bgmDuck ? 0.35 : 1);
       if (this.bgm) { try { this.bgm.volume = vol; } catch (e) {} }
     }
     duckBgm(on) {
@@ -187,7 +187,7 @@
       for (const k in this.tracks) this.tracks[k].audio.muted = this.muted;
       if (this.bgm) this.bgm.muted = this.muted;
       // 音效不受静音影响：master 始终保持 0.55
-      if (this.master) this.master.gain.setTargetAtTime(0.55, this.ctx.currentTime, 0.05);
+      if (this.master) this.master.gain.setTargetAtTime(0.78, this.ctx.currentTime, 0.05);
     }
     // ===== WebAudio 合成音效（不受静音影响） =====
     tone(freq, dur, opts = {}) {
