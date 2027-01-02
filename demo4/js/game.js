@@ -14,7 +14,7 @@
 
   // ===================== 强化池（图标来自蛋仔派对技能图标） =====================
   const UPGRADES = [
-    { id: 'liannu', name: '星弩连发', icon: 'liannu', max: 4, desc: (l) => '初始单发星弹；每级额外 +1 发（Lv.' + l + ' → 同时 ' + (1 + l) + ' 发扇形齐射），每级星弹伤害 +25%。' },
+    { id: 'liannu', name: '星弩连发', icon: 'liannu', max: 4, desc: (l) => '每个射程内弹幕额外 +1 发/级（当前每射程 ' + Math.min(10, p.level + l) + ' 发，共 ' + Math.min(5, 1 + Math.floor((p.level - 1) / 3)) + ' 个射程），每级星弹伤害 +25%。' },
     { id: 'orbit', name: '星环护体', icon: 'orbit', max: 4, desc: (l) => '增加 1 颗环绕星珠，持续切割碰到的敌人。' },
     { id: 'flame-armor', name: '烈焰披风', icon: 'flame-armor', max: 4, desc: (l) => '灼烧身边敌人，伤害与范围随等级提升。' },
     { id: 'thunder', name: '雷霆链', icon: 'thunder', max: 4, desc: (l) => '星弹命中时概率触发连锁闪电，弹射附近敌人。' },
@@ -31,11 +31,11 @@
     { id: 'turret', name: '极光炮塔', icon: 'turret', max: 3, desc: (l) => '召唤环绕的极光炮塔，自动射击最近的敌人。' },
     { id: 'sword-shield', name: '守护剑阵', icon: 'sword-shield', max: 3, desc: (l) => '生命上限 +20，受到的伤害降低 10%。' },
     { id: 'clover', name: '四叶幸运', icon: 'clover', max: 3, desc: (l) => '暴击率 +8%，经验获取 +12%。' },
-    { id: 'heal', name: '妙手回春', icon: 'heal', max: 3, desc: (l) => '生命上限 +20，并持续缓慢回复生命。' },
+    { id: 'heal', name: '妙手回春', icon: 'heal', max: 3, desc: (l) => '生命上限 +10，每秒缓慢回复 ' + (1.8 * l).toFixed(1) + ' 点生命。' },
     { id: 'blast', name: '爆裂试炼', icon: 'blast', max: 4, desc: (l) => '星弹命中时爆炸，范围与伤害提升。' },
     { id: 'dash', name: '急速突击', icon: 'dash', max: 3, desc: (l) => '冲刺冷却 -20%，冲刺路径造成伤害。' },
     { id: 'fire', name: '火焰弹', icon: 'fire', max: 4, desc: (l) => '星弹点燃敌人，持续灼烧 2.5 秒。' },
-    { id: 'heal-drone', name: '治疗无人机', icon: 'heal-drone', max: 3, desc: (l) => '定期释放治疗波，回复 ' + (14 + 4 * (l - 1)) + ' 点生命（冷却随等级缩短）。' },
+    { id: 'heal-drone', name: '治疗无人机', icon: 'heal-drone', max: 3, desc: (l) => '定期释放治疗波，回复 ' + (6 + 2 * (l - 1)) + ' 点生命（冷却随等级缩短）。' },
     { id: 'bomb-time', name: '暗星炸弹', icon: 'bomb-time', max: 3, desc: (l) => '定期在敌群最密集处引爆大范围炸弹。' },
     // ===== 围绕主动技能的强化 =====
     { id: 'nova-core', name: '新星核心', icon: 'blast-near', max: 3, desc: (l) => '星爆新星额外发射 +6 发星弹（共 ' + (20 + 6 * l) + ' 发），新星伤害倍率 +0.35（共 ' + (2.2 + 0.35 * l).toFixed(2) + ' 倍）。' },
@@ -92,7 +92,7 @@
     hp: 100, maxHp: 100, level: 1, xp: 0, xpNeed: 12,
     invuln: 0, dashT: 0, dashCd: 0, dashCdMax: 2.8, dashX: 0, dashZ: 1, dashDmg: 0, dashHit: null,
     // 由 recalc 计算
-    moveSpeed: 7.6, fireInterval: 0.65, shots: 1, dmg: 28, crit: 0.08, critMul: 2.2, pickupR: 3.0, xpMul: 1, dropMul: 1,
+    moveSpeed: 7.6, fireInterval: 0.65, shots: 1, rangeTiers: 1, shotsPerTier: 1, dmg: 28, crit: 0.08, critMul: 2.2, pickupR: 3.0, xpMul: 1, dropMul: 1,
     range: 12, boltSpeed: 20, dr: 0, regen: 0, orbCount: 0, auraLv: 0, thunderLv: 0, missileLv: 0, meteorLv: 0,
     killBlastLv: 0, frostLv: 0, bloodLv: 0, turretLv: 0, boltBlastR: 0, fireLv: 0, healDroneLv: 0, bombTimeLv: 0,
     novaBolts: 20, novaMul: 2.2, novaPushR: 3.8, novaCdMax: 10, warpDur: 5, warpCdMax: 20, warpR: 13, warpSlow: 0.25,
@@ -197,8 +197,8 @@
       eggy.root.position.set(0, 0, 0);
       eggy.root.rotation.y = Math.PI;
       eggy.setVariant(skinIndex);
-      eggy.setWaveLoop(true);
-      eggy.playWave();
+      if (state === 'playing') { eggy.setWaveLoop(false); eggy.resetPose(); }
+      else { eggy.setWaveLoop(true); eggy.playWave(); }
       $('load-text').textContent = '星海战场已就绪';
       setTimeout(() => {
         show('loading', false);
@@ -788,36 +788,44 @@
   }
 
   function fireBolts() {
-    const target = nearestEnemy(p.x, p.z, p.range);
+    const tiers = p.rangeTiers;
+    const perTier = p.shotsPerTier;
+    const maxRange = p.range * (1 + 0.35 * (tiers - 1));
+    const target = nearestEnemy(p.x, p.z, maxRange);
     if (!target) return;
     const baseA = Math.atan2(target.x - p.x, target.z - p.z);
     const dirX = Math.sin(baseA), dirZ = Math.cos(baseA);
     const n = p.shots;
-    const SPREAD = 0.24; // 相邻星弹夹角（约 13.7°）：初始 1 发，升级后越铺越开成扇形
+    const SPREAD = 0.16; // 同一射程档内相邻星弹夹角
     // 齐射枪口特效：一次齐射只触发一次，表现「同时发射」
     const mx = p.x + dirX * 0.55, mz = p.z + dirZ * 0.55;
-    spawnRing(mx, mz, 0x9fe8ff, 0.12, 0.5 + 0.08 * n, 0.16, 0.75);
+    spawnRing(mx, mz, 0x9fe8ff, 0.12, 0.5 + 0.05 * n, 0.16, 0.75);
     spawnBurst({ x: mx, y: 0.95, z: mz }, [0x9fe8ff, 0xffffff, 0xffd166], 3 + n * 2, { speed: 6, life: 0.22, size: 0.42, up: 0.15 });
-    for (let k = 0; k < n; k++) {
-      const off = k - (n - 1) / 2;
-      const a = baseA + off * SPREAD;
-      const crit = Math.random() < p.crit;
-      const mesh = new THREE.Mesh(GEO.bolt, crit ? MAT.boltCrit : MAT.bolt);
-      mesh.scale.setScalar(crit ? 1.45 : 1);
-      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: texGlow, color: crit ? 0xffd75e : 0x7be7ff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
-      halo.scale.setScalar(crit ? 1.7 : 1.3);
-      mesh.add(halo);
-      // 起点按扇形横向错开，近处也能一眼看出多发齐射
-      const sx = p.x + dirX * 0.45 + Math.cos(baseA) * off * 0.24;
-      const sz = p.z + dirZ * 0.45 - Math.sin(baseA) * off * 0.24;
-      mesh.position.set(sx, 0.95, sz);
-      scene.add(mesh);
-      bolts.push({
-        mesh, x: sx, z: sz, vx: Math.sin(a) * p.boltSpeed, vz: Math.cos(a) * p.boltSpeed,
-        life: p.range / p.boltSpeed + 0.32, dmg: p.dmg, crit,
-      });
+    for (let t = 0; t < tiers; t++) {
+      const tierRange = p.range * (1 + 0.35 * t); // 每个射程档的飞行距离不同
+      const tierA = baseA + (t - (tiers - 1) / 2) * 0.05; // 档位微错开，避免完全重叠
+      const dist = 0.45 + t * 0.14;
+      for (let k = 0; k < perTier; k++) {
+        const off = k - (perTier - 1) / 2;
+        const a = tierA + off * SPREAD;
+        const crit = Math.random() < p.crit;
+        const mesh = new THREE.Mesh(GEO.bolt, crit ? MAT.boltCrit : MAT.bolt);
+        mesh.scale.setScalar(crit ? 1.45 : 1);
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: texGlow, color: crit ? 0xffd75e : 0x7be7ff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
+        halo.scale.setScalar(crit ? 1.7 : 1.3);
+        mesh.add(halo);
+        // 起点按扇形横向错开，近处也能一眼看出多发齐射
+        const sx = p.x + dirX * dist + Math.cos(tierA) * off * 0.16;
+        const sz = p.z + dirZ * dist - Math.sin(tierA) * off * 0.16;
+        mesh.position.set(sx, 0.95, sz);
+        scene.add(mesh);
+        bolts.push({
+          mesh, x: sx, z: sz, vx: Math.sin(a) * p.boltSpeed, vz: Math.cos(a) * p.boltSpeed,
+          life: tierRange / p.boltSpeed + 0.32, dmg: p.dmg, crit,
+        });
+      }
     }
-    if (n > 1) eggy.pulseSquash(0.12);
+    if (n > 1 && eggy) eggy.pulseSquash(0.12);
     S.shoot();
   }
 
@@ -1175,10 +1183,12 @@
   // ===================== 玩家：移动 / 冲刺 / 受伤 / 升级 =====================
   function recalc() {
     const L = (id) => upgLv[id] || 0;
-    p.maxHp = 100 + 20 * L('sword-shield') + 20 * L('heal');
+    p.maxHp = 100 + 20 * L('sword-shield') + 10 * L('heal');
     p.moveSpeed = 7.6 * (1 + 0.10 * L('swift'));
     p.fireInterval = 0.65 / (1 + 0.12 * L('swift')); // 初始射速大幅降低，靠唯快不破 / 星域时停提速
-    p.shots = 1 + L('liannu'); // 初始单发，星弩连发每级额外 +1 发
+    p.rangeTiers = Math.min(5, 1 + Math.floor((p.level - 1) / 3)); // 每升 3 级增加一个射程档
+    p.shotsPerTier = Math.min(10, p.level + L('liannu')); // 每升 1 级每个射程内弹幕 +1，星弩连发每级再 +1
+    p.shots = p.rangeTiers * p.shotsPerTier;
     p.dmg = 28 * (1 + 0.20 * L('blast')) * (1 + 0.25 * L('liannu')); // 单发星弹 28，爆裂试炼 +20%/级，星弩连发 +25%/级
     p.crit = 0.08 + 0.12 * L('crit') + 0.08 * L('clover');
     p.critMul = 2.2 + 0.35 * L('crit');
@@ -1188,7 +1198,7 @@
     p.range = 12 * (1 + 0.15 * L('star-field'));
     p.boltSpeed = 20 * (1 + 0.15 * L('star-field'));
     p.dr = Math.min(0.55, 0.10 * L('sword-shield'));
-    p.regen = 7 * L('heal');
+    p.regen = 1.8 * L('heal'); // 妙手回春削弱：每级每秒仅回复 1.8 点
     p.dashCdMax = 2.6 * Math.pow(0.8, L('dash'));
     p.dashDmg = 35 * L('dash');
     p.orbCount = L('orbit');
@@ -1203,6 +1213,7 @@
     p.boltBlastR = L('blast') > 0 ? 1.1 + 0.45 * L('blast') : 0;
     p.fireLv = L('fire');
     p.healDroneLv = L('heal-drone');
+    p.droneHeal = p.healDroneLv > 0 ? 6 + 2 * (p.healDroneLv - 1) : 0; // 治疗无人机削弱：每波 6/8/10 点
     p.bombTimeLv = L('bomb-time');
     // 主动技能强化
     p.novaBolts = NOVA_BOLTS + 6 * L('nova-core');
@@ -1349,6 +1360,7 @@
       p.xpNeed = xpNeed(p.level);
       pendingLevels++;
     }
+    recalc(); // 玩家每升 3 级，弹幕发数即时 +1
     if (pendingLevels > 0 && state === 'playing') openLevelUp();
   }
 
@@ -1549,8 +1561,10 @@
     show('title', false); show('pause', false); show('result', false); show('levelup', false); show('details', false);
     $('hud').classList.add('visible');
     syncTouch();
-    eggy.setWaveLoop(false); eggy.resetPose();
-    eggy.root.position.set(p.x, 0, p.z); eggy.root.rotation.y = p.yaw;
+    if (eggy) {
+      eggy.setWaveLoop(false); eggy.resetPose();
+      eggy.root.position.set(p.x, 0, p.z); eggy.root.rotation.y = p.yaw;
+    }
     last = performance.now();
     startWave();
     startIconPrefetch(); // 开局后再慢慢预取技能图标，不拖慢进入游戏
@@ -1563,8 +1577,10 @@
     $('hud').classList.remove('visible'); $('touch').classList.remove('visible');
     $('speed-fx').classList.remove('on'); $('hurt-vignette').classList.remove('show');
     p.x = 0; p.z = 0; p.yaw = Math.PI;
-    eggy.root.position.set(0, 0, 0); eggy.root.rotation.y = Math.PI;
-    eggy.setWaveLoop(true); eggy.playWave();
+    if (eggy) {
+      eggy.root.position.set(0, 0, 0); eggy.root.rotation.y = Math.PI;
+      eggy.setWaveLoop(true); eggy.playWave();
+    }
     updateTitleBest();
   }
 
@@ -1602,7 +1618,7 @@
     $('res-score').textContent = score;
     $('res-best').textContent = best;
     show('result', true);
-    eggy.setWaveLoop(false); eggy.resetPose();
+    if (eggy) { eggy.setWaveLoop(false); eggy.resetPose(); }
     S.gameOver(); S.pause(); // 结算暂停 BGM，不切歌
     $('speed-fx').classList.remove('on');
   }
@@ -1667,10 +1683,11 @@
     if (p.healDroneLv > 0) {
       droneTimer -= dt;
       if (droneTimer <= 0) {
-        droneTimer = Math.max(6.0, 10.5 - 1.5 * p.healDroneLv);
+        droneTimer = Math.max(11, 16 - 1.5 * p.healDroneLv);
         if (p.hp < p.maxHp) {
-          p.hp = Math.min(p.maxHp, p.hp + 14);
-          spawnDmg({ x: p.x, y: 1.9, z: p.z }, '+14', 'heal');
+          const amt = p.droneHeal;
+          p.hp = Math.min(p.maxHp, p.hp + amt);
+          spawnDmg({ x: p.x, y: 1.9, z: p.z }, '+' + amt, 'heal');
           spawnRing(p.x, p.z, 0x7dffb0, 0.4, 2.6, 0.45, 0.8);
           S.heal();
         }
@@ -1727,9 +1744,11 @@
     if (hasDead) enemies = enemies.filter((e) => !e.dead);
 
     // 角色动画
-    eggy.root.position.set(p.x, 0, p.z);
-    eggy.root.rotation.y = p.yaw;
-    eggy.update(dt, { speed: p.dashT > 0 ? 7 : spd, vy: 0, grounded: true, finale: false });
+    if (eggy) {
+      eggy.root.position.set(p.x, 0, p.z);
+      eggy.root.rotation.y = p.yaw;
+      eggy.update(dt, { speed: p.dashT > 0 ? 7 : spd, vy: 0, grounded: true, finale: false });
+    }
 
     // 玩家光晕跟随
     if (p.ring) {
@@ -2194,7 +2213,7 @@
     if (id === 'bomb-time') return { cd: bombTimer, max: Math.max(9.0, 16 - 2.5 * p.bombTimeLv) };
     if (id === 'meteor') return { cd: meteorTimer, max: Math.max(2.8, 5.2 - 0.4 * p.meteorLv) };
     if (id === 'missile') return { cd: missileTimer, max: Math.max(1.8, 3.6 - 0.35 * p.missileLv) };
-    if (id === 'heal-drone') return { cd: droneTimer, max: Math.max(6.0, 10.5 - 1.5 * p.healDroneLv) };
+    if (id === 'heal-drone') return { cd: droneTimer, max: Math.max(11, 16 - 1.5 * p.healDroneLv) };
     if (id === 'turret') {
       const m = Math.max(0.5, 1.0 - 0.1 * p.turretLv);
       let cd = 0;
@@ -2246,26 +2265,23 @@
     if (el) el.classList.remove('show');
     tipAnchor = null;
   }
-  // 鼠标移入显示；触屏长按 1.5 秒显示描述，松开取消（自动技能、已选卡牌、主动技能通用）
-  const LONGPRESS_MS = 1500, TIP_SHOW_MS = 3000;
+  // 鼠标悬停/按下显示；触屏长按 1.5 秒显示描述，松开立即隐藏（自动技能、已选卡牌、主动技能通用）
+  const LONGPRESS_MS = 1500;
   function attachSkillTipEvents(el, id) {
     el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') showSkillTip(el, id); });
-    el.addEventListener('pointerleave', (e) => {
-      if (e.pointerType === 'mouse') { if (tipAnchor === el) hideSkillTip(); }
-    });
-    let lp = 0, hideT = 0;
+    let lp = 0;
     el.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') { showSkillTip(el, id); return; }
-      clearTimeout(lp); clearTimeout(hideT);
-      lp = setTimeout(() => {
-        showSkillTip(el, id);
-        hideT = setTimeout(hideSkillTip, TIP_SHOW_MS);
-      }, LONGPRESS_MS);
+      clearTimeout(lp);
+      lp = setTimeout(() => { showSkillTip(el, id); }, LONGPRESS_MS);
     });
-    const cancel = () => { if (lp) { clearTimeout(lp); lp = 0; } };
+    const cancel = () => {
+      if (lp) { clearTimeout(lp); lp = 0; }
+      if (tipAnchor === el) hideSkillTip();
+    };
     el.addEventListener('pointerup', cancel);
     el.addEventListener('pointercancel', cancel);
-    el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'mouse') cancel(); });
+    el.addEventListener('pointerleave', cancel);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
   function renderSkillBar() {
@@ -2446,30 +2462,37 @@
     pad.addEventListener('pointercancel', endJoy);
     const dashBtn = $('touch-dash');
     dashBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); S.unlock(); tryDash(); });
-    // 长按冲刺键查看技能描述
-    let dashLp = 0, dashHide = 0;
+    // 长按冲刺键查看技能描述，松开立即隐藏
+    let dashLp = 0;
     dashBtn.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') return;
-      clearTimeout(dashLp); clearTimeout(dashHide);
+      clearTimeout(dashLp);
       dashLp = setTimeout(() => {
-        if (state === 'playing') { showSkillTip(dashBtn, 'dash'); dashHide = setTimeout(hideSkillTip, TIP_SHOW_MS); }
+        if (state === 'playing') showSkillTip(dashBtn, 'dash');
       }, LONGPRESS_MS);
     });
-    const cancelDashLp = () => { if (dashLp) { clearTimeout(dashLp); dashLp = 0; } };
+    const cancelDashLp = () => {
+      if (dashLp) { clearTimeout(dashLp); dashLp = 0; }
+      if (tipAnchor === dashBtn) hideSkillTip();
+    };
     dashBtn.addEventListener('pointerup', cancelDashLp);
     dashBtn.addEventListener('pointercancel', cancelDashLp);
+    dashBtn.addEventListener('pointerleave', cancelDashLp);
     dashBtn.addEventListener('contextmenu', (e) => e.preventDefault());
-    // 主动技能触屏按钮：点按释放，长按 3 秒看描述
+    // 主动技能触屏按钮：点按释放，长按 1.5 秒看描述，松开立即隐藏
     const bindAct = (id, cast, tipId) => {
       const b = $(id); if (!b) return;
-      let lp = 0, hide = 0;
+      let lp = 0;
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault(); S.unlock(); cast();
         if (e.pointerType === 'mouse') return;
-        clearTimeout(lp); clearTimeout(hide);
-        lp = setTimeout(() => { showSkillTip(b, tipId); hide = setTimeout(hideSkillTip, TIP_SHOW_MS); }, LONGPRESS_MS);
+        clearTimeout(lp);
+        lp = setTimeout(() => { showSkillTip(b, tipId); }, LONGPRESS_MS);
       });
-      const cancel = () => { if (lp) { clearTimeout(lp); lp = 0; } };
+      const cancel = () => {
+        if (lp) { clearTimeout(lp); lp = 0; }
+        if (tipAnchor === b) hideSkillTip();
+      };
       b.addEventListener('pointerup', cancel);
       b.addEventListener('pointercancel', cancel);
       b.addEventListener('pointerleave', cancel);
@@ -2498,6 +2521,7 @@
       },
       ids: () => UPGRADES.map((u) => u.id),
       tip: (id) => skillTipData(id), shots: () => p.shots,
+      tiers: () => p.rangeTiers, perTier: () => p.shotsPerTier,
       details: openDetails, closeDetails: closeDetails, bolts: () => bolts.length,
       nova: castNova, warp: castWarp,
       actives: () => ({ novaCd, warpCd, warpT, shots: p.shots, dmg: p.dmg, fireInterval: p.fireInterval }),
