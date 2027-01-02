@@ -9,7 +9,7 @@
 
   let renderer, scene, camera, eggy, texGlow;
   let skyU = null, hemi = null, sun = null, starU = null;
-  // 天空主题随奔跑时间轮转：默认薄荷晴空（与 demo2 的蜜桃黄昏不同），渐变到暖阳/暮色/星夜再循环
+  // 天空主题随奔跑时间轮转：默认薄荷晴空，渐变到暖阳/暮色/星夜再循环
   const SKY_THEMES = [
     { top: 0x3f8fb8, mid: 0x9ad9d0, bottom: 0xf0f4de, fog: 0xcfe6dc, hemi: 0xe4f6ee, sun: 0xfff2cc, star: 0.00 }, // 薄荷晴空（默认）
     { top: 0x3a7fd0, mid: 0x8ec6f0, bottom: 0xf2e6d8, fog: 0xd0dced, hemi: 0xe4eeff, sun: 0xfff0d0, star: 0.00 }, // 晴蓝云海
@@ -22,6 +22,7 @@
   let perf = 0, last = 0, elapsed = 0, dist = 0, speed = 11, toastTimer = 0;
   let lane = 1, px = 0, py = 0, vy = 0, grounded = true, turnYaw = 0, turnRoll = 0, swipeTipTimer = 0, airT = 0;
   let spinYaw = 0; // 当前跳跃已转角度 [0, 2π]，落地归零与转满 360° 完全等价
+  let speedMile = 1; // 已播报过的速度里程碑（2× / 3× / 4× / 5×）
   let spawnTimer = 0, spawnInterval = 0.92, lastSafeLane = 1, lastRowDouble = false;
   let bgmTipTimer = 0;
   function setBgmTip(state) {
@@ -31,7 +32,7 @@
       txt.textContent = '背景音乐加载中…';
       el.classList.add('show');
     } else if (state === 'ready') {
-      txt.textContent = '♪ 音乐已就绪';
+      txt.textContent = '音乐已就绪';
       el.classList.add('show', 'ready');
       bgmTipTimer = 1.6;
     } else if (state === 'error') {
@@ -325,9 +326,10 @@
     $('timer').textContent = Math.floor(dist) + 'm';
   }
   function startGame() {
-    S.unlock(); S.click(); clearObjects();
+    S.unlock(); S.start(); clearObjects();
     stats = { score: 0, dew: 0, combo: 0 };
-    elapsed = 0; dist = 0; speed = 11; spawnTimer = 0; spawnInterval = 0.92;
+    elapsed = 0; dist = 0; speed = 11; spawnTimer = 0; spawnInterval = 0.92; speedMile = 1;
+    const sfx = $('speed-fx'); if (sfx) sfx.style.opacity = '0';
     lastSafeLane = 1; lastRowDouble = false;
     applySky(0);
     lane = 1; px = LANES[1]; py = 0; vy = 0; grounded = true; turnYaw = 0; turnRoll = 0; airT = 0;
@@ -350,13 +352,13 @@
     eggy.setWaveLoop(true); eggy.playWave();
   }
   function togglePause() {
-    if (state === 'playing') { state = 'paused'; show('pause', true); syncTouch(); S.pauseBgm(); }
-    else if (state === 'paused') { state = 'playing'; show('pause', false); syncTouch(); S.resumeBgm(); }
+    if (state === 'playing') { state = 'paused'; S.pause(); show('pause', true); syncTouch(); S.pauseBgm(); }
+    else if (state === 'paused') { state = 'playing'; S.resume(); show('pause', false); syncTouch(); S.resumeBgm(); }
   }
   function moveLane(dir) {
     if (state !== 'playing') return;
     const next = clamp(lane + dir, 0, 2);
-    if (next !== lane) { lane = next; S.click(); }
+    if (next !== lane) { lane = next; S.lane(); }
   }
   function jump() {
     if (state !== 'playing' || !grounded) return;
@@ -379,7 +381,8 @@
     $('res-dew').textContent = stats.dew;
     $('res-best').textContent = best;
     show('result', true);
-    S.fall();
+    if (newBest) S.record(); else S.over();
+    const sfx = $('speed-fx'); if (sfx) sfx.style.opacity = '0';
     spinYaw = 0;
     eggy.resetPose(); eggy.root.rotation.set(0, 0, 0);
   }
@@ -391,6 +394,15 @@
       applySky(elapsed);
       speed = 11 + Math.min(44, elapsed * 0.22); // 1.0× → 5.0×（约 200s 达上限）
       dist += speed * dt;
+      // 速度里程碑播报（2× / 3× / 4× / 5×）+ 高速时屏幕边缘速度感
+      const mile = Math.floor(speed / 11 + 0.0001);
+      if (mile > speedMile) {
+        speedMile = mile;
+        S.speedUp(mile);
+        toast('速度提升 · ' + mile + '×！', 1.2);
+      }
+      const sfx = $('speed-fx');
+      if (sfx) sfx.style.opacity = clamp((speed / 11 - 1.6) / 3.4, 0, 0.9).toFixed(2);
       // 变道插值
       px += (LANES[lane] - px) * Math.min(1, dt * 14);
       // 跳跃
@@ -431,7 +443,7 @@
             scene.remove(o); objects.splice(i, 1); continue;
           } else {
             const hit = o.userData.kind === 'low' ? py < o.userData.height : true;
-            if (hit) { flash(); endGame(); return; }
+            if (hit) { flash(); S.crash(); endGame(); return; }
           }
         }
         if (o.position.z > 11) { scene.remove(o); objects.splice(i, 1); }

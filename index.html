@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>小丑的游戏盒子 · Eggy Games</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ccircle cx=%2750%27 cy=%2754%27 r=%2738%27 fill=%27%23ffd166%27/%3E%3Ccircle cx=%2738%27 cy=%2748%27 r=%276%27 fill=%27%23332119%27/%3E%3Ccircle cx=%2762%27 cy=%2748%27 r=%276%27 fill=%27%23332119%27/%3E%3C/svg%3E">
 <style>
   :root{--ink:#4a3a47;--soft:#7d6875;--coral:#f08576;--gold:#f0b54a}
   *{box-sizing:border-box}
@@ -21,7 +22,7 @@
   .head h1{margin:10px 0 8px;font-size:clamp(30px,6vw,46px);letter-spacing:.1em;color:#fff;
     text-shadow:0 4px 22px rgba(140,80,90,.28)}
   .head p{margin:0;color:rgba(255,255,255,.92);font-size:14px;letter-spacing:.06em}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:20px}
   .card{display:block;text-decoration:none;color:inherit;border-radius:26px;overflow:hidden;
     background:rgba(255,250,243,.92);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.9);
     box-shadow:0 16px 44px rgba(96,62,76,.18);transition:transform .22s,box-shadow .22s}
@@ -40,6 +41,13 @@
     background:linear-gradient(135deg,#ffca6b,#f39a66);color:#fff;font-weight:700;font-size:14px;
     box-shadow:0 6px 16px rgba(238,145,92,.35)}
   .foot{text-align:center;margin-top:26px;font-size:12px;color:rgba(255,255,255,.85);letter-spacing:.08em}
+  .foot a{color:#fff;font-weight:700;text-decoration:none;border-bottom:1px dashed rgba(255,255,255,.6)}
+  .foot a:hover{border-bottom-style:solid}
+  .gh{display:inline-flex;align-items:center;gap:7px;margin-top:14px;padding:7px 16px;border-radius:999px;
+    background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.55);color:#fff;text-decoration:none;
+    font-size:12.5px;font-weight:700;letter-spacing:.05em;transition:background .2s,transform .2s;backdrop-filter:blur(6px)}
+  .gh:hover{background:rgba(255,255,255,.34);transform:translateY(-1px)}
+  .gh svg{width:15px;height:15px;fill:currentColor;flex:none}
   @media (max-width:600px){.cover{height:170px}}
 </style>
 </head>
@@ -49,6 +57,10 @@
     <div class="kicker">EGGY · MINI GAMES</div>
     <h1>小丑的游戏盒子</h1>
     <p>选一个世界，跟着蛋仔出发吧 · 三种玩法，同一只蛋仔</p>
+    <a class="gh" href="https://github.com/xiaochoulqa/game" target="_blank" rel="noopener" aria-label="在 GitHub 查看源码">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      GitHub · xiaochoulqa/game
+    </a>
   </div>
   <div class="grid">
     <a class="card" href="demo1/index.html">
@@ -58,18 +70,7 @@
       </div>
       <div class="body">
         <h2>云上星芽</h2>
-        <p>20 关由易到难、每关独立风格的浮岛花园。踩醒花苞、收集星露、点亮星芽之树，含弹簧蘑菇、移动平台与四种装扮。</p>
-        <span class="cta">进入游戏 →</span>
-      </div>
-    </a>
-    <a class="card" href="demo2/index.html">
-      <div class="cover c2">
-        <span class="tag">DEMO 2 · 无限接物</span>
-        <img class="cover-shot" src="assets/cover-demo2.png" alt="星露雨游戏画面">
-      </div>
-      <div class="body">
-        <h2>星露雨</h2>
-        <p>无限模式：接住从黄昏云海落下的星露、躲开淘气的乌云弹，难度逐渐升高，每存活 60 秒 +1 条命，挑战你的最高分。</p>
+        <p>20 关由易到难、每关独立风格的浮岛花园。踩醒花苞、收集星露、点亮星芽之树，穿越各种浮岛机关，四种装扮随心换。</p>
         <span class="cta">进入游戏 →</span>
       </div>
     </a>
@@ -80,12 +81,23 @@
       </div>
       <div class="body">
         <h2>云海疾走</h2>
-        <p>沿云上三道石路一路向前，左右变道、跳跃跨过拦路石，边跑边收星露，速度越来越快，看能跑多远。</p>
+        <p>沿云上三道石路一路向前，左右变道、跳跃跨过拦路石，边跑边收星露，速度越来越快、最高 5 倍速，看能跑多远。</p>
+        <span class="cta">进入游戏 →</span>
+      </div>
+    </a>
+    <a class="card" href="demo4/index.html">
+      <div class="cover c4">
+        <span class="tag">DEMO 4 · 星海生存 Roguelite</span>
+        <img class="cover-shot" src="assets/cover-demo4.png" alt="星海守卫战游戏画面">
+      </div>
+      <div class="body">
+        <h2>星海守卫战</h2>
+        <p>大型竞技场生存玩法：蛋仔自动射击最近的敌人，走位闪避、星闪冲刺穿过敌群。暗星军团有自爆、分裂、冲锋、治疗、螺旋弹幕等 12 种敌人，每 5 波迎战暗星领主；升级三选一，23 种强化叠出流派。电脑端右下角带技能栏，悬停查看技能描述。</p>
         <span class="cta">进入游戏 →</span>
       </div>
     </a>
   </div>
-  <div class="foot">xiaochoulqa.github.io/game · 更多玩法敬请期待</div>
+  <div class="foot">xiaochoulqa.github.io/game · <a href="https://github.com/xiaochoulqa/game" target="_blank" rel="noopener">GitHub 源码</a> · 更多玩法敬请期待</div>
 </div>
 </body>
 </html>
