@@ -14,7 +14,7 @@
 
   // ===================== 强化池（图标来自蛋仔派对技能图标） =====================
   const UPGRADES = [
-    { id: 'liannu', name: '星弩连发', icon: 'liannu', max: 4, desc: (l) => '同时发射的星弹数量 = 星弩连发等级（' + Math.max(1, l) + ' 级 → 同时 ' + Math.max(1, l) + ' 发），每级星弹伤害 +25%，形成扇形弹幕。' },
+    { id: 'liannu', name: '星弩连发', icon: 'liannu', max: 4, desc: (l) => '基础即扇形齐射 3 发星弹；星弩连发每级额外 +1 发（Lv.' + l + ' → 同时 ' + (3 + l) + ' 发），每级星弹伤害 +25%。' },
     { id: 'orbit', name: '星环护体', icon: 'orbit', max: 4, desc: (l) => '增加 1 颗环绕星珠，持续切割碰到的敌人。' },
     { id: 'flame-armor', name: '烈焰披风', icon: 'flame-armor', max: 4, desc: (l) => '灼烧身边敌人，伤害与范围随等级提升。' },
     { id: 'thunder', name: '雷霆链', icon: 'thunder', max: 4, desc: (l) => '星弹命中时概率触发连锁闪电，弹射附近敌人。' },
@@ -92,7 +92,7 @@
     hp: 100, maxHp: 100, level: 1, xp: 0, xpNeed: 12,
     invuln: 0, dashT: 0, dashCd: 0, dashCdMax: 2.8, dashX: 0, dashZ: 1, dashDmg: 0, dashHit: null,
     // 由 recalc 计算
-    moveSpeed: 7.6, fireInterval: 0.3, shots: 1, dmg: 12, crit: 0.08, critMul: 2.2, pickupR: 3.0, xpMul: 1, dropMul: 1,
+    moveSpeed: 7.6, fireInterval: 0.3, shots: 3, dmg: 10, crit: 0.08, critMul: 2.2, pickupR: 3.0, xpMul: 1, dropMul: 1,
     range: 12, boltSpeed: 20, dr: 0, regen: 0, orbCount: 0, auraLv: 0, thunderLv: 0, missileLv: 0, meteorLv: 0,
     killBlastLv: 0, frostLv: 0, bloodLv: 0, turretLv: 0, boltBlastR: 0, fireLv: 0, healDroneLv: 0, bombTimeLv: 0,
     novaBolts: 20, novaMul: 2.2, novaPushR: 3.8, novaCdMax: 10, warpDur: 5, warpCdMax: 20, warpR: 13, warpSlow: 0.25,
@@ -789,22 +789,33 @@
     const target = nearestEnemy(p.x, p.z, p.range);
     if (!target) return;
     const baseA = Math.atan2(target.x - p.x, target.z - p.z);
+    const dirX = Math.sin(baseA), dirZ = Math.cos(baseA);
     const n = p.shots;
+    const SPREAD = 0.24; // 相邻星弹夹角（约 13.7°）：基础 3 发即 ±13.7°，多发越铺越开成扇形
+    // 齐射枪口特效：一次齐射只触发一次，表现「同时发射」
+    const mx = p.x + dirX * 0.55, mz = p.z + dirZ * 0.55;
+    spawnRing(mx, mz, 0x9fe8ff, 0.12, 0.5 + 0.08 * n, 0.16, 0.75);
+    spawnBurst({ x: mx, y: 0.95, z: mz }, [0x9fe8ff, 0xffffff, 0xffd166], 3 + n * 2, { speed: 6, life: 0.22, size: 0.42, up: 0.15 });
     for (let k = 0; k < n; k++) {
-      const a = baseA + (k - (n - 1) / 2) * 0.13;
+      const off = k - (n - 1) / 2;
+      const a = baseA + off * SPREAD;
       const crit = Math.random() < p.crit;
       const mesh = new THREE.Mesh(GEO.bolt, crit ? MAT.boltCrit : MAT.bolt);
       mesh.scale.setScalar(crit ? 1.45 : 1);
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: texGlow, color: crit ? 0xffd75e : 0x7be7ff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
       halo.scale.setScalar(crit ? 1.7 : 1.3);
       mesh.add(halo);
-      mesh.position.set(p.x, 0.95, p.z);
+      // 起点按扇形横向错开，近处也能一眼看出多发齐射
+      const sx = p.x + dirX * 0.45 + Math.cos(baseA) * off * 0.24;
+      const sz = p.z + dirZ * 0.45 - Math.sin(baseA) * off * 0.24;
+      mesh.position.set(sx, 0.95, sz);
       scene.add(mesh);
       bolts.push({
-        mesh, x: p.x, z: p.z, vx: Math.sin(a) * p.boltSpeed, vz: Math.cos(a) * p.boltSpeed,
-        life: p.range / p.boltSpeed + 0.25, dmg: p.dmg, crit,
+        mesh, x: sx, z: sz, vx: Math.sin(a) * p.boltSpeed, vz: Math.cos(a) * p.boltSpeed,
+        life: p.range / p.boltSpeed + 0.32, dmg: p.dmg, crit,
       });
     }
+    if (n > 1) eggy.pulseSquash(0.12);
     S.shoot();
   }
 
@@ -1165,8 +1176,8 @@
     p.maxHp = 100 + 20 * L('sword-shield') + 20 * L('heal');
     p.moveSpeed = 7.6 * (1 + 0.10 * L('swift'));
     p.fireInterval = 0.30 / (1 + 0.10 * L('swift'));
-    p.shots = Math.max(1, L('liannu')); // 同时发射的星弹数 = 星弩连发等级（未强化时 1 发）
-    p.dmg = 15 * (1 + 0.20 * L('blast')) * (1 + 0.25 * L('liannu')); // 星弹为主力输出：基础 15，爆裂试炼 +20%/级，星弩连发 +25%/级
+    p.shots = 3 + L('liannu'); // 默认 3 发扇形齐射，星弩连发每级额外 +1 发
+    p.dmg = 10 * (1 + 0.20 * L('blast')) * (1 + 0.25 * L('liannu')); // 星弹为主力输出：基础 10×3 发，爆裂试炼 +20%/级，星弩连发 +25%/级
     p.crit = 0.08 + 0.12 * L('crit') + 0.08 * L('clover');
     p.critMul = 2.2 + 0.35 * L('crit');
     p.pickupR = 3.0 * (1 + 0.35 * L('lucky-bag') + 0.25 * L('star-field'));
@@ -1410,15 +1421,49 @@
       attachSkillTipEvents(d, u.id);
       box.appendChild(d);
     });
-    if (owned.length > showCount) {
-      const rest = owned.slice(showCount);
+    if (owned.length > 0) {
+      // 「⋯」：点击查看全部强化详情（同时暂停游戏）
+      const rest = owned.length - showCount;
       const more = document.createElement('div');
       more.className = 'upg-chip upg-more';
-      more.textContent = '+' + rest.length;
-      more.setAttribute('aria-label', '还有 ' + rest.length + ' 项强化：' + rest.map((u) => u.name + ' Lv.' + upgLv[u.id]).join('、'));
+      more.innerHTML = '⋯' + (rest > 0 ? '<b>' + rest + '</b>' : '');
+      more.setAttribute('role', 'button');
+      more.setAttribute('aria-label', '查看全部 ' + owned.length + ' 项强化详情（暂停游戏）');
+      more.addEventListener('click', (e) => { e.stopPropagation(); openDetails(); });
       box.appendChild(more);
     }
     renderSkillBar();
+  }
+
+  // ===== 强化详情面板：点击顶部「⋯」打开，同时暂停游戏 =====
+  function openDetails() {
+    if (state !== 'playing') return;
+    hideSkillTip();
+    const bt = $('bgm-tip'); if (bt) { bt.classList.remove('show'); bgmTipTimer = 0; }
+    state = 'details';
+    S.pause();
+    $('touch').classList.remove('visible');
+    const box = $('details-list');
+    box.innerHTML = '';
+    const owned = UPGRADES.filter((u) => upgLv[u.id]);
+    if (!owned.length) box.innerHTML = '<div class="details-empty">还没有选择任何强化，升级后选择卡牌即可查看。</div>';
+    owned.forEach((u) => {
+      const lv = upgLv[u.id];
+      const d = document.createElement('div');
+      d.className = 'details-item';
+      d.innerHTML = '<img src="' + ICON(u.icon) + '" alt=""><div class="di-main"><b>' + u.name + '<em>Lv.' + lv + ' / ' + u.max + '</em></b><p>' + u.desc(lv) + '</p></div>';
+      box.appendChild(d);
+    });
+    $('details-sub').textContent = '第 ' + wave + ' 波 · Lv.' + p.level + ' · 击杀 ' + kills + ' · 游戏已暂停';
+    show('details', true);
+  }
+  function closeDetails() {
+    if (state !== 'details') return;
+    show('details', false);
+    state = 'playing';
+    S.resume();
+    syncTouch();
+    last = performance.now();
   }
 
   // ===================== 波次 =====================
@@ -1491,7 +1536,7 @@
     resetRun();
     rebuildOrbs();
     state = 'playing';
-    show('title', false); show('pause', false); show('result', false); show('levelup', false);
+    show('title', false); show('pause', false); show('result', false); show('levelup', false); show('details', false);
     $('hud').classList.add('visible');
     syncTouch();
     eggy.setWaveLoop(false); eggy.resetPose();
@@ -1505,7 +1550,7 @@
   function goHome() {
     S.click(); S.duckBgm(false); S.setBgm('s1');
     state = 'title'; warpT = 0; endWarp(); clearField(); hideSkillTip();
-    show('pause', false); show('result', false); show('levelup', false); show('title', true);
+    show('pause', false); show('result', false); show('levelup', false); show('details', false); show('title', true);
     $('hud').classList.remove('visible'); $('touch').classList.remove('visible');
     $('speed-fx').classList.remove('on'); $('hurt-vignette').classList.remove('show');
     p.x = 0; p.z = 0; p.yaw = Math.PI;
@@ -2066,7 +2111,7 @@
           eggy.update(dt, { speed: 0, vy: 0, grounded: true, finale: false });
         }
       }
-    } else if (state === 'levelup' || state === 'paused') {
+    } else if (state === 'levelup' || state === 'paused' || state === 'details') {
       if (eggy) eggy.update(0, { speed: 0, vy: 0, grounded: true, finale: false });
     }
 
@@ -2324,6 +2369,7 @@
     $('btn-resume').onclick = togglePause;
     $('btn-pause').onclick = togglePause;
     $('btn-home').onclick = goHome;
+    $('btn-details-close').onclick = closeDetails;
     $('btn-home-result').onclick = goHome;
     const mute = () => { S.unlock(); S.setMuted(!S.muted); localStorage.setItem('skyEggyMute', S.muted ? '1' : '0'); syncMute(); };
     $('btn-mute').onclick = mute; $('btn-mute-title').onclick = mute;
@@ -2332,7 +2378,10 @@
     window.addEventListener('keydown', (e) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       keys[e.code] = true;
-      if (e.code === 'Escape' || e.code === 'KeyP') { if (state === 'playing' || state === 'paused') togglePause(); }
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (state === 'playing' || state === 'paused') togglePause();
+        else if (state === 'details') closeDetails();
+      }
       if (e.code === 'KeyM') mute();
       if (e.code === 'Enter' && state === 'title') startGame();
       if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
@@ -2440,6 +2489,7 @@
       },
       ids: () => UPGRADES.map((u) => u.id),
       tip: (id) => skillTipData(id), shots: () => p.shots,
+      details: openDetails, closeDetails: closeDetails, bolts: () => bolts.length,
       nova: castNova, warp: castWarp,
       actives: () => ({ novaCd, warpCd, warpT, shots: p.shots, dmg: p.dmg, fireInterval: p.fireInterval }),
       slots: () => [...$('skill-bar').children].map((c) => c.dataset.id),
