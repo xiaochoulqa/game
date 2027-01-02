@@ -1,7 +1,7 @@
-/* 星海守卫战 · 音效（WebAudio 合成）+ 多曲目 BGM（超燃竞技场 s1 / s4 / s10 / 退场）
- * 加载策略：先加载第一首 s1，就绪后再串行预取其余曲目（s4 → s10 → out），避免阻塞进入页面。
- * 切歌策略：setBgm 只设定「目标曲目」；目标已就绪立即切换；尚未加载完时保持当前曲目继续播放，
- *          等目标曲目 canplay 后自动切入——既不静音也不丢切换。加载失败自动重试（最多 3 次）。
+/* 星海守卫战 · 音效（WebAudio 合成）+ 顺序轮播 BGM（s1 → s4 → s10 → out → s1…）
+ * 规则：BGM 只按播放列表顺序轮播，一首播完（ended）才换下一首；游戏内任何事件都不切歌。
+ *       只有暂停游戏 / 结算时暂停 BGM，恢复时继续当前曲目。
+ * 加载策略：先加载第一首 s1，就绪后再串行预取其余曲目（s4 → s10 → out），失败自动重试（最多 3 次）。
  * 静音只关 BGM（setMuted 仅作用于音频元素），音效始终开启。
  */
 (function () {
@@ -13,7 +13,7 @@
     s10: '../assets/bgm/arena-s10.mp3',
     out: '../assets/bgm/arena-out.mp3',
   };
-  const PRELOAD_ORDER = ['s4', 's10', 'out']; // s1 之后依次预取
+  const PLAYLIST = ['s1', 's4', 's10', 'out']; // 顺序轮播，不做任何事件驱动切歌
   const MAX_RETRY = 3;
 
   class Sound {
@@ -21,13 +21,14 @@
       this.ctx = null;
       this.master = null;
       this.muted = false;        // 仅静音 BGM
-      this.bgm = null;           // 当前实际在播放的曲目 Audio 元素
-      this.bgmName = null;       // 目标曲目（随波次切换）
+      this.bgm = null;           // 当前播放的 Audio 元素
+      this.bgmName = null;       // 当前曲目名
       this.bgmState = 'idle';    // idle | loading | ready | error（首曲状态）
       this.bgmListeners = [];
       this.bgmDuck = false;
       this.tracks = {};          // name -> { audio, state, ready, retries }
-      this._preloadIdx = 0;
+      this._plIdx = 0;           // 播放列表下标
+      this._preloadIdx = 0;      // 串行预取下标
       this._primed = false;
       this._wantPlay = false;
       this.prime();
@@ -45,16 +46,17 @@
       if (this._primed) return;
       this._primed = true;
       this.emitBgmState('loading');
-      this.bgmName = 's1';
-      this._ensureTrack('s1');
+      this._plIdx = 0;
+      this.bgmName = PLAYLIST[0];
+      this._ensureTrack(PLAYLIST[0]);
     }
-    // 创建音频元素并开始加载；失败自动重试
+    // 创建音频元素并开始加载；不单曲循环，播完由 ended 推进到下一首
     _ensureTrack(name, retries = 0) {
       const cur = this.tracks[name];
       if (cur && cur.state !== 'error') return cur;
       const audio = new Audio();
       audio.preload = 'auto';
-      audio.loop = name !== 'out';
+      audio.loop = false;
       audio.volume = 0.24; // BGM 压低，避免盖住音效
       audio.muted = this.muted;
       const t = { audio, state: 'loading', ready: false, retries };
@@ -64,7 +66,6 @@
         t.ready = true;
         t.state = 'ready';
         if (name === 's1') this.emitBgmState('ready');
-        // 波次已经切到这首：就绪后立即切入
         if (name === this.bgmName && this._wantPlay) this._activate(name);
         this._primePreload();
       };
@@ -74,7 +75,6 @@
           const wait = 1200 * (t.retries + 1);
           setTimeout(() => {
             if (this.tracks[name] !== t) return;
-            this.tracks[name] = null;
             delete this.tracks[name];
             const nt = this._ensureTrack(name, t.retries + 1);
             if (name === this.bgmName && this._wantPlay && nt.ready) this._activate(name);
@@ -85,24 +85,40 @@
         t.state = 'error';
         t.ready = false;
         if (name === 's1') this.emitBgmState('error');
-        this._primePreload();
+        // 当前曲加载失败时直接跳下一首，避免卡住
+        if (name === this.bgmName && this._wantPlay) this.advance();
+        else this._primePreload();
+      };
+      const onEnded = () => {
+        if (this.tracks[name] !== t || this.bgm !== audio || !this._wantPlay) return;
+        this.advance();
       };
       audio.addEventListener('canplay', onReady);
       audio.addEventListener('canplaythrough', onReady);
       audio.addEventListener('error', onError);
+      audio.addEventListener('ended', onEnded);
       audio.src = TRACKS[name];
       try { audio.load(); } catch (e) {}
       return t;
     }
     // 串行预取：s1 之后，上一首就绪（或彻底失败）再加载下一首
     _primePreload() {
-      while (this._preloadIdx < PRELOAD_ORDER.length) {
-        const name = PRELOAD_ORDER[this._preloadIdx];
+      while (this._preloadIdx < PLAYLIST.length - 1) {
+        const name = PLAYLIST[this._preloadIdx + 1];
         const t = this.tracks[name];
         if (!t) { this._ensureTrack(name); return; }
-        if (t.state === 'loading') return; // 等当前这首
+        if (t.state === 'loading') return;
         this._preloadIdx++;
       }
+    }
+    // 顺序切到下一首（仅由 ended / 加载失败触发）
+    advance() {
+      this._plIdx = (this._plIdx + 1) % PLAYLIST.length;
+      const name = PLAYLIST[this._plIdx];
+      this.bgmName = name;
+      const t = this._ensureTrack(name);
+      if (t.ready) this._activate(name);
+      // 未就绪：等 onReady 自动切入
     }
     unlock() {
       if (this.ctx) {
@@ -119,22 +135,8 @@
       if (!this.bgmName) this.prime();
       this._playCurrent();
     }
-    // 设定目标曲目（波次切歌入口）
-    setBgm(name, opts = {}) {
-      if (!TRACKS[name]) return;
-      const loop = opts.loop !== undefined ? opts.loop : name !== 'out';
-      const restart = !!opts.restart;
-      this.bgmName = name;
-      const t = this._ensureTrack(name);
-      t.audio.loop = loop;
-      t.audio.muted = this.muted;
-      if (restart) { try { t.audio.currentTime = 0; } catch (e) {} }
-      if (opts.silent) return;
-      this._wantPlay = true;
-      if (t.ready) this._activate(name);
-      // 未就绪：当前曲目继续播放，onReady 时自动切换到目标曲目
-    }
-    // 把指定曲目设为当前播放曲目
+    // 兼容旧入口：不再响应游戏事件切歌
+    setBgm() {}
     _activate(name) {
       const t = this.tracks[name];
       if (!t || !t.ready) return false;
@@ -150,11 +152,9 @@
     }
     _playCurrent() {
       this._wantPlay = true;
-      const name = this.bgmName;
-      if (!name) return;
+      const name = this.bgmName || (this.prime(), this.bgmName);
       const t = this.tracks[name] || this._ensureTrack(name);
       if (t.ready) { this._activate(name); return; }
-      // 目标未就绪：先恢复旧曲目，等目标就绪后自动切入
       if (this.bgm && this.bgm.paused) {
         this.bgm.muted = this.muted;
         this._applyVolume();
@@ -169,10 +169,7 @@
       const vol = 0.24 * (this.bgmDuck ? 0.35 : 1);
       if (this.bgm) { try { this.bgm.volume = vol; } catch (e) {} }
     }
-    duckBgm(on) {
-      this.bgmDuck = !!on;
-      this._applyVolume();
-    }
+    duckBgm() {} // 不再压低 BGM
     pause() {
       this._wantPlay = false;
       if (this.bgm) this.bgm.pause();
@@ -186,7 +183,7 @@
       this.muted = !!m;
       for (const k in this.tracks) this.tracks[k].audio.muted = this.muted;
       if (this.bgm) this.bgm.muted = this.muted;
-      // 音效不受静音影响：master 始终保持 0.55
+      // 音效不受静音影响：master 始终保持 0.78
       if (this.master) this.master.gain.setTargetAtTime(0.78, this.ctx.currentTime, 0.05);
     }
     // ===== WebAudio 合成音效（不受静音影响） =====

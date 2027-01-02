@@ -14,13 +14,13 @@
 
   // ===================== 强化池（图标来自蛋仔派对技能图标） =====================
   const UPGRADES = [
-    { id: 'liannu', name: '星弩连发', icon: 'liannu', max: 4, desc: (l) => '基础即扇形齐射 3 发星弹；星弩连发每级额外 +1 发（Lv.' + l + ' → 同时 ' + (3 + l) + ' 发），每级星弹伤害 +25%。' },
+    { id: 'liannu', name: '星弩连发', icon: 'liannu', max: 4, desc: (l) => '初始单发星弹；每级额外 +1 发（Lv.' + l + ' → 同时 ' + (1 + l) + ' 发扇形齐射），每级星弹伤害 +25%。' },
     { id: 'orbit', name: '星环护体', icon: 'orbit', max: 4, desc: (l) => '增加 1 颗环绕星珠，持续切割碰到的敌人。' },
     { id: 'flame-armor', name: '烈焰披风', icon: 'flame-armor', max: 4, desc: (l) => '灼烧身边敌人，伤害与范围随等级提升。' },
     { id: 'thunder', name: '雷霆链', icon: 'thunder', max: 4, desc: (l) => '星弹命中时概率触发连锁闪电，弹射附近敌人。' },
     { id: 'star-field', name: '星辉领域', icon: 'star-field', max: 4, desc: (l) => '拾取范围、射程与星弹飞行速度提升。' },
     { id: 'study', name: '勤学星卷', icon: 'study', max: 4, desc: (l) => '星能经验获取 +30%，升级更快。' },
-    { id: 'swift', name: '唯快不破', icon: 'swift', max: 4, desc: (l) => '移动速度 +10%，射击速度 +10%。' },
+    { id: 'swift', name: '唯快不破', icon: 'swift', max: 4, desc: (l) => '移动速度 +10%，射击速度 +12%。' },
     { id: 'crit', name: '暴击星芒', icon: 'crit', max: 4, desc: (l) => '暴击率 +12%，暴击伤害 +35%。' },
     { id: 'missile', name: '追踪飞弹', icon: 'missile', max: 4, desc: (l) => '定期发射追踪飞弹，命中后小范围爆炸。' },
     { id: 'meteor', name: '天降陨石', icon: 'meteor', max: 4, desc: (l) => '定期召唤陨石轰击敌群，造成范围伤害。' },
@@ -49,13 +49,13 @@
 
   // ===================== 敌人定义 =====================
   const ENEMY_DEFS = {
-    dust:     { name: '星尘团',   hp: 16, speed: 2.9,  r: 0.55, dmg: 20, xp: 1, score: 10, color: 0x8a6cff, emissive: 0x4a2ecc, geo: 'ico' },
-    dart:     { name: '疾风兽',   hp: 10, speed: 5.1,  r: 0.46, dmg: 20, xp: 1, score: 12, color: 0xff8a5c, emissive: 0xd2452a, geo: 'cone' },
+    dust:     { name: '星尘团',   hp: 24, speed: 3.0,  r: 0.55, dmg: 20, xp: 1, score: 10, color: 0x8a6cff, emissive: 0x4a2ecc, geo: 'ico' },
+    dart:     { name: '疾风兽',   hp: 16, speed: 5.3,  r: 0.46, dmg: 20, xp: 1, score: 12, color: 0xff8a5c, emissive: 0xd2452a, geo: 'cone' },
     tank:     { name: '铁甲龟',   hp: 60, speed: 1.95, r: 0.86, dmg: 40, xp: 3, score: 28, color: 0x6f8fc9, emissive: 0x2a4a8a, geo: 'dodeca' },
     caster:   { name: '幽灵灯',   hp: 24, speed: 2.35, r: 0.6,  dmg: 20, xp: 2, score: 22, color: 0x4fe0d0, emissive: 0x1a8a88, geo: 'octa' },
     splitter: { name: '裂变星泡', hp: 28, speed: 2.35, r: 0.68, dmg: 20, xp: 2, score: 26, color: 0x9be86a, emissive: 0x3a8a22, geo: 'ico' },
     shard:    { name: '裂变碎片', hp: 9,  speed: 3.7,  r: 0.36, dmg: 20, xp: 1, score: 5,  color: 0xc8ff8a, emissive: 0x5ab02a, geo: 'ico' },
-    bomber:   { name: '爆裂星虫', hp: 22, speed: 3.3,  r: 0.56, dmg: 20, xp: 2, score: 30, color: 0xffb347, emissive: 0xff5a22, geo: 'dodeca' },
+    bomber:   { name: '爆裂星虫', hp: 32, speed: 3.4,  r: 0.56, dmg: 20, xp: 2, score: 30, color: 0xffb347, emissive: 0xff5a22, geo: 'dodeca' },
     charger:  { name: '狂角冲兽', hp: 42, speed: 2.3,  r: 0.8,  dmg: 40, xp: 3, score: 36, color: 0xff6b6b, emissive: 0xa01616, geo: 'ico' },
     healer:   { name: '星祝祭司', hp: 34, speed: 2.2,  r: 0.62, dmg: 20, xp: 3, score: 34, color: 0x5cf2b0, emissive: 0x127a52, geo: 'octa' },
     spiral:   { name: '幻旋眼',   hp: 30, speed: 1.95, r: 0.64, dmg: 20, xp: 3, score: 38, color: 0xffd45c, emissive: 0xa06a10, geo: 'ico' },
@@ -92,7 +92,7 @@
     hp: 100, maxHp: 100, level: 1, xp: 0, xpNeed: 12,
     invuln: 0, dashT: 0, dashCd: 0, dashCdMax: 2.8, dashX: 0, dashZ: 1, dashDmg: 0, dashHit: null,
     // 由 recalc 计算
-    moveSpeed: 7.6, fireInterval: 0.3, shots: 3, dmg: 10, crit: 0.08, critMul: 2.2, pickupR: 3.0, xpMul: 1, dropMul: 1,
+    moveSpeed: 7.6, fireInterval: 0.65, shots: 1, dmg: 28, crit: 0.08, critMul: 2.2, pickupR: 3.0, xpMul: 1, dropMul: 1,
     range: 12, boltSpeed: 20, dr: 0, regen: 0, orbCount: 0, auraLv: 0, thunderLv: 0, missileLv: 0, meteorLv: 0,
     killBlastLv: 0, frostLv: 0, bloodLv: 0, turretLv: 0, boltBlastR: 0, fireLv: 0, healDroneLv: 0, bombTimeLv: 0,
     novaBolts: 20, novaMul: 2.2, novaPushR: 3.8, novaCdMax: 10, warpDur: 5, warpCdMax: 20, warpR: 13, warpSlow: 0.25,
@@ -417,7 +417,9 @@
     if (enemies.length > 90) return null;
     const def = ENEMY_DEFS[type];
     const isBoss = type === 'boss';
-    const hpMul = isBoss ? 1 + (Math.floor(w / 5) - 1) * 0.55 : 1 + (w - 1) * 0.14;
+    // 前 5 波成长更陡（第 5 波 2.2×），之后放缓，保证开局有压力、后期不失控
+    const hpMul = isBoss ? 1 + (Math.floor(w / 5) - 1) * 0.55
+      : (w <= 5 ? 1 + (w - 1) * 0.22 : 1.88 + (w - 5) * 0.14);
     const a = Math.random() * TAU;
     const rad = isBoss ? ARENA_R - 2.6 : ARENA_R - 0.7 - Math.random() * 1.2;
     let x = Math.cos(a) * rad, z = Math.sin(a) * rad;
@@ -580,11 +582,11 @@
   }
   function pickEnemyType(w) {
     const r = Math.random();
-    if (w <= 1) return 'dust';
-    if (w === 2) return r < 0.68 ? 'dust' : 'dart';
-    if (w === 3) return r < 0.5 ? 'dust' : r < 0.8 ? 'dart' : 'tank';
-    if (w === 4) return r < 0.42 ? 'dust' : r < 0.68 ? 'dart' : r < 0.84 ? 'tank' : 'splitter';
-    if (w === 5) return r < 0.42 ? 'dust' : r < 0.68 ? 'dart' : r < 0.82 ? 'splitter' : r < 0.9 ? 'tank' : 'bomber';
+    if (w <= 1) return r < 0.5 ? 'dust' : r < 0.85 ? 'dart' : 'bomber';
+    if (w === 2) return r < 0.38 ? 'dust' : r < 0.68 ? 'dart' : r < 0.88 ? 'bomber' : 'charger';
+    if (w === 3) return r < 0.3 ? 'dust' : r < 0.6 ? 'dart' : r < 0.8 ? 'tank' : 'splitter';
+    if (w === 4) return r < 0.28 ? 'dust' : r < 0.52 ? 'dart' : r < 0.7 ? 'bomber' : r < 0.86 ? 'tank' : 'splitter';
+    if (w === 5) return r < 0.26 ? 'dust' : r < 0.5 ? 'dart' : r < 0.66 ? 'splitter' : r < 0.8 ? 'bomber' : r < 0.92 ? 'tank' : 'charger';
     if (w === 6) return r < 0.34 ? 'dust' : r < 0.54 ? 'dart' : r < 0.68 ? 'splitter' : r < 0.84 ? 'bomber' : 'tank';
     if (w === 7) return r < 0.26 ? 'dust' : r < 0.46 ? 'dart' : r < 0.6 ? 'splitter' : r < 0.74 ? 'bomber' : r < 0.87 ? 'charger' : 'tank';
     if (w < 10) {
@@ -599,9 +601,9 @@
     if (spawnTimer > 0) return;
     const w = wave;
     const bossAlive = !!(bossRef && !bossRef.dead);
-    const baseInterval = Math.max(0.55, 1.28 - w * 0.04);
+    const baseInterval = Math.max(0.5, 1.05 - w * 0.04);
     spawnTimer = baseInterval * (bossAlive ? 1.9 : 1);
-    const count = 1 + Math.floor(w / 4) + (Math.random() < 0.28 ? 1 : 0);
+    const count = 1 + Math.floor(w / 4) + (Math.random() < 0.35 ? 1 : 0);
     for (let k = 0; k < count; k++) {
       let t = pickEnemyType(w);
       if (t === 'healer' && countType('healer') >= 2) t = Math.random() < 0.5 ? 'dart' : 'dust';
@@ -609,7 +611,7 @@
       else if (t === 'bomber' && countType('bomber') >= 4) t = 'dust';
       spawnEnemy(t, w);
     }
-    if (w >= 4 && !eliteSpawned && waveTimer < (isBossWave() ? 999 : WAVE_LEN * 0.55)) {
+    if (w >= 3 && !eliteSpawned && waveTimer < (isBossWave() ? 999 : WAVE_LEN * 0.55)) {
       eliteSpawned = true;
       spawnEnemy('elite', w);
       toast('精英星兽出现！', 1.5, ICON('crit'));
@@ -791,7 +793,7 @@
     const baseA = Math.atan2(target.x - p.x, target.z - p.z);
     const dirX = Math.sin(baseA), dirZ = Math.cos(baseA);
     const n = p.shots;
-    const SPREAD = 0.24; // 相邻星弹夹角（约 13.7°）：基础 3 发即 ±13.7°，多发越铺越开成扇形
+    const SPREAD = 0.24; // 相邻星弹夹角（约 13.7°）：初始 1 发，升级后越铺越开成扇形
     // 齐射枪口特效：一次齐射只触发一次，表现「同时发射」
     const mx = p.x + dirX * 0.55, mz = p.z + dirZ * 0.55;
     spawnRing(mx, mz, 0x9fe8ff, 0.12, 0.5 + 0.08 * n, 0.16, 0.75);
@@ -1175,9 +1177,9 @@
     const L = (id) => upgLv[id] || 0;
     p.maxHp = 100 + 20 * L('sword-shield') + 20 * L('heal');
     p.moveSpeed = 7.6 * (1 + 0.10 * L('swift'));
-    p.fireInterval = 0.30 / (1 + 0.10 * L('swift'));
-    p.shots = 3 + L('liannu'); // 默认 3 发扇形齐射，星弩连发每级额外 +1 发
-    p.dmg = 10 * (1 + 0.20 * L('blast')) * (1 + 0.25 * L('liannu')); // 星弹为主力输出：基础 10×3 发，爆裂试炼 +20%/级，星弩连发 +25%/级
+    p.fireInterval = 0.65 / (1 + 0.12 * L('swift')); // 初始射速大幅降低，靠唯快不破 / 星域时停提速
+    p.shots = 1 + L('liannu'); // 初始单发，星弩连发每级额外 +1 发
+    p.dmg = 28 * (1 + 0.20 * L('blast')) * (1 + 0.25 * L('liannu')); // 单发星弹 28，爆裂试炼 +20%/级，星弩连发 +25%/级
     p.crit = 0.08 + 0.12 * L('crit') + 0.08 * L('clover');
     p.critMul = 2.2 + 0.35 * L('crit');
     p.pickupR = 3.0 * (1 + 0.35 * L('lucky-bag') + 0.25 * L('star-field'));
@@ -1468,16 +1470,24 @@
 
   // ===================== 波次 =====================
   function startWave() {
-    // 背景音乐随波次推进：1–3 波 s1，4–8 波 s4，Boss 波与 9 波以后 s10
-    S.setBgm(isBossWave() ? 's10' : wave < 4 ? 's1' : wave < 9 ? 's4' : 's10');
     waveTimer = isBossWave() ? 999 : Math.max(16, WAVE_LEN - wave * 0.25);
-    spawnTimer = 1.4;
+    spawnTimer = 0.45;
     eliteSpawned = false;
+    // 每波开场先压上一批敌人，其中两只拉近到中圈，避免开局空窗
+    const preCount = Math.min(9, 3 + wave);
+    for (let k = 0; k < preCount; k++) {
+      const e = spawnEnemy(pickEnemyType(wave), wave);
+      if (e && k < 2) {
+        const a = Math.random() * TAU, r = 5.0 + Math.random() * 2.2;
+        e.x = Math.cos(a) * r; e.z = -Math.abs(Math.sin(a) * r) - 0.8;
+        e.group.position.set(e.x, 0, e.z);
+      }
+    }
     if (isBossWave()) {
       spawnEnemy('boss', wave);
       S.bossWarn();
       showBanner('第 ' + wave + ' 波', '暗星领主来袭！', true);
-      spawnTimer = 3.2;
+      spawnTimer = 2.2;
     } else {
       S.waveStart();
       const subs = ['守住星核！', '暗星军团逼近…', '爆裂星虫靠近会自爆，优先点掉！', '裂变星泡死后会分裂！', '狂角冲兽冲锋前会蓄力红圈！', '星祝祭司正在治疗同伴，先解决它！', '小心幽灵灯的扇形弹幕！', '坚持住，蛋仔！'];
@@ -1503,7 +1513,7 @@
     p.invuln = 0; p.dashT = 0; p.dashCd = 0; p.dashHit = null;
     novaCd = 0; warpCd = 0; warpT = 0; if (warpMesh) warpMesh.visible = false;
     recalc(); p.hp = p.maxHp;
-    elapsed = 0; score = 0; kills = 0; wave = 1; waveTimer = 0; spawnTimer = 1.4; eliteSpawned = false;
+    elapsed = 0; score = 0; kills = 0; wave = 1; waveTimer = 0; spawnTimer = 0.45; eliteSpawned = false;
     pendingLevels = 0; currentChoices = [];
     missileTimer = 2.0; meteorTimer = 3.0; bombTimer = 5.0; droneTimer = 6.0; fireTimer = 0; orbTick = 0; auraTick = 0; regenAcc = 0;
     killBlastCd = 0; bombDropCd = 0;
@@ -1541,14 +1551,13 @@
     syncTouch();
     eggy.setWaveLoop(false); eggy.resetPose();
     eggy.root.position.set(p.x, 0, p.z); eggy.root.rotation.y = p.yaw;
-    S.duckBgm(false);
     last = performance.now();
     startWave();
     startIconPrefetch(); // 开局后再慢慢预取技能图标，不拖慢进入游戏
   }
 
   function goHome() {
-    S.click(); S.duckBgm(false); S.setBgm('s1');
+    S.click(); // 回主页不切歌：若结算/暂停已停则保持暂停，重新开局时继续当前曲目
     state = 'title'; warpT = 0; endWarp(); clearField(); hideSkillTip();
     show('pause', false); show('result', false); show('levelup', false); show('details', false); show('title', true);
     $('hud').classList.remove('visible'); $('touch').classList.remove('visible');
@@ -1594,7 +1603,7 @@
     $('res-best').textContent = best;
     show('result', true);
     eggy.setWaveLoop(false); eggy.resetPose();
-    S.gameOver(); S.duckBgm(false); S.setBgm('out', { loop: false }); // 退场曲
+    S.gameOver(); S.pause(); // 结算暂停 BGM，不切歌
     $('speed-fx').classList.remove('on');
   }
 
@@ -1916,7 +1925,7 @@
       // 接触伤害
       const pdx = p.x - e.x, pdz = p.z - e.z;
       const pd = Math.hypot(pdx, pdz);
-      if (pd < e.r + 0.58) hurtPlayer(e.dmg, e.x, e.z);
+      if (pd < e.r + 0.65) hurtPlayer(e.dmg, e.x, e.z);
 
       // 位置与动画
       e.group.position.set(e.x, 0, e.z);
